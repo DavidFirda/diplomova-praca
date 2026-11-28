@@ -22,14 +22,19 @@
   padding: calc(var(--toolbar-h) + 28 * var(--u)) 0 calc(28 * var(--u));
   box-sizing: border-box;
 }
+.landing-brand {
+  display: flex; align-items: center; justify-content: center;
+  gap: calc(12 * var(--u));
+  margin-bottom: calc(14 * var(--u));
+  text-align: left;
+}
 .landing-hero__logo {
-  width: calc(84 * var(--u)); height: calc(84 * var(--u)); border-radius: calc(20 * var(--u)); display: block;
-  box-shadow: 0 10px 30px rgba(0, 96, 199, 0.28), 0 2px 6px rgba(0, 0, 0, 0.08);
-  margin-bottom: calc(22 * var(--u));
+  width: calc(44 * var(--u)); height: calc(44 * var(--u)); border-radius: calc(11 * var(--u)); display: block;
+  box-shadow: 0 6px 18px rgba(0, 96, 199, 0.25), 0 1px 4px rgba(0, 0, 0, 0.08);
   flex-shrink: 0;
 }
 .landing-eyebrow {
-  margin: 0 0 calc(8 * var(--u)); color: var(--primary);
+  margin: 0; color: var(--primary);
   font-size: max(0.8125rem, calc(17 * var(--u))); font-weight: 600; letter-spacing: -0.01em;
 }
 .landing-title {
@@ -159,7 +164,7 @@
 
 @media (max-width: 640px) {
   .landing { padding: 0 16px 40px; }
-  .landing-hero__logo { border-radius: calc(16 * var(--u)); }
+  .landing-hero__logo { border-radius: calc(10 * var(--u)); }
   .landing-intro { max-width: 34em; }
   .lc-code { padding: calc(14 * var(--u)) 14px calc(12 * var(--u)); }
   .lc-badge { margin: 0 14px calc(14 * var(--u)); }
@@ -176,14 +181,14 @@
   .landing { --u: clamp(0.5px, calc((100dvh - var(--toolbar-h)) / 520), 1.35px); max-width: calc(1080 * var(--u) + 120px); }
   .landing-hero {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-    grid-template-areas: "logo demo" "eyebrow demo" "title demo" "intro demo" "cta demo";
-    grid-template-rows: auto auto auto auto auto;
+    grid-template-areas: "brand demo" "title demo" "intro demo" "cta demo";
+    grid-template-rows: auto auto auto auto;
     align-content: center; column-gap: clamp(28px, 5vw, 72px);
     justify-items: start; text-align: left;
   }
-  .landing-hero__logo { grid-area: logo; }
-  .landing-eyebrow { grid-area: eyebrow; }
+  .landing-brand { grid-area: brand; justify-content: flex-start; }
   .landing-title { grid-area: title; font-size: min(calc(72 * var(--u)), 4.6vw); white-space: nowrap; }
+  :root[lang="en"] .landing-title { font-size: min(calc(55 * var(--u)), 3.8vw); }
   .landing-intro { grid-area: intro; margin-left: 0; }
   .landing-cta { grid-area: cta; justify-content: flex-start; }
   .landing-demo { grid-area: demo; align-self: center; margin: 0; max-width: none; }

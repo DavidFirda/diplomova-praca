@@ -269,7 +269,8 @@ def task_context(student, assignment_id, current_code=None, lang="sk"):
         f"TASK INPUT:\n{q.input_data or 'None'}",
         f"STARTER CODE SHOWN TO THE STUDENT:\n```python\n{extract_starter_code(q.output or '')}\n```",
         f"STATE: attempt {a.attempts_used} of {task_flow.MAX_ATTEMPTS} used, wrong attempts: {a.wrong_attempts}, "
-        f"hints used: {a.hints_used} of 3, status: {a.status}.",
+        f"hints used: {a.hints_used} of 3, status: {a.status}, "
+        f"HINT BUTTON: {'available' if task_flow.hint_state(a)['hint_available'] else 'locked until a new wrong attempt'}.",
     ]
     if attempt is not None:
         parts.append(f"STUDENT'S LAST SUBMITTED ATTEMPT (#{attempt.attempt_no}, "

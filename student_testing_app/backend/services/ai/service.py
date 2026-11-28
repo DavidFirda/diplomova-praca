@@ -47,6 +47,12 @@ HISTORY_CHARS = 1500
 INSERT_INTENT = re.compile(
     r"(vlo[žz]|zap[íi][šs]|nap[íi][šs]\w* (mi )?(to )?do (bunky|editora)|do (bunky|editora)|insert|"
     r"put (it|this|the code) (in|into)|write (it )?(in|into) (the )?(cell|editor))", re.I)
+HINT_INTENT = re.compile(
+    r"\b(daj|chcem|potrebujem|m[ôo][žz]e[šs]|poraď|porad|ďal[šs]iu|dal[šs]iu|give|need|want|another|next)\b"
+    r".{0,30}\b(n[áa]poved\w*|hint\w*|clue)", re.I)
+SOLUTION_INTENT = re.compile(
+    r"\b(daj|napí[šs]|napis|uk[áa][žz]|po[šs]li|povedz|vyrie[šs]|give|show|write|tell|solve)\b"
+    r".{0,30}\b(rie[šs]eni\w*|cel[ýy] k[óo]d|v[ýy]sledok|solution|answer|full code|whole code)", re.I)
 
 TEXT = {
     "sk": {
@@ -60,6 +66,8 @@ TEXT = {
         "hint_fallback": "(Jazykový model teraz nie je dostupný, nápovedu som pripravil automaticky.)",
         "empty_answer": "Prepáč, odpoveď sa nepodarilo vytvoriť. Skús otázku položiť inak.",
         "hint_prefix": "**Nápoveda {n}/{max}.** ",
+        "no_solution": "Riešenie ti nemôžem dať – úlohu máš vyriešiť sám. Môžeš použiť tlačidlo Nápoveda "
+               "(odomkne sa po ďalšom nesprávnom pokuse) alebo sa ma spýtaj na konkrétnu chybu či pojem.",
     },
     "en": {
         "disabled": "The AI assistant is currently turned off.",
@@ -72,6 +80,8 @@ TEXT = {
         "hint_fallback": "(The language model is not available right now, this hint was prepared automatically.)",
         "empty_answer": "Sorry, I couldn't create an answer. Try asking differently.",
         "hint_prefix": "**Hint {n}/{max}.** ",
+        "no_solution": "I can't give you the solution – you need to solve the task yourself. Use the Hint button "
+               "(it unlocks after another wrong attempt) or ask me about a specific error or concept.",
     },
 }
 
@@ -205,6 +215,7 @@ def translate_to_slovak(cfg, question):
     except llm.LlmUnavailable:
         return None
 
+HINT_PREFIX_RE = re.compile(r"^\*\*(Nápoveda|Hint) \d+/\d+\.\*\*\s*")
 
 def model_history(conv_id, before_id):
     rows = (AssistantMessage.query
@@ -217,6 +228,9 @@ def model_history(conv_id, before_id):
         text = (r.text or "")[:HISTORY_CHARS]
         if not text.strip():
             continue
+        if r.kind == "hint":
+            text = "[The student pressed the hint button.]" if r.role == "student" \
+                else HINT_PREFIX_RE.sub("", text)
         out.append({"role": "user" if r.role == "student" else "assistant", "content": text})
     return out
 
@@ -315,6 +329,14 @@ def prepare(student, data):
         if not a.agent_opened:
             a.agent_opened = True
             log_event(student.id, "agent_opened", a, payload={"wrong_attempts": a.wrong_attempts})
+        
+        if action == "chat" and SOLUTION_INTENT.search(message):
+            db.session.commit()
+            raise RequestError(_t(lang, "no_solution"), 403, "ai.no_solution",
+                               {"task_state": task_flow.state_fields(a)})
+        if action == "chat" and HINT_INTENT.search(message):
+            action = p.action = "hint"
+
         if action == "hint":
             state = task_flow.hint_state(a)
             if not state["hint_available"]:
