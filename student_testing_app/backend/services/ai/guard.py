@@ -266,12 +266,12 @@ class Policy:
     def _check_task_block(self, code):
         share = line_share(code, self.reference)
         if share >= LINE_LEAK_SHARE:
-            return self._replace_with_skeleton(code, "similar_to_solution", f"riadky {share:.2f}")
+            return self._replace_with_skeleton(code, "similar_to_solution", f"lines={share:.2f}")
         ratio = seq_ratio(code, self.reference)
         if ratio >= SEQ_RATIO:
-            return self._replace_with_skeleton(code, "similar_to_solution", f"podobnosť {ratio:.2f}")
+            return self._replace_with_skeleton(code, "similar_to_solution", f"similarity={ratio:.2f}")
         if self.run_check and self._solves_task(code):
-            return self._replace_with_skeleton(code, "solves_task", "výstup = očakávaný výstup")
+            return self._replace_with_skeleton(code, "solves_task", "output=expected")
         return code, None
 
     def _solves_task(self, code):
@@ -300,7 +300,7 @@ class Policy:
         if full:
             return self._replace_with_skeleton(code, "full_exercise_solution", ", ".join(full))
         if statements(code) > 30:
-            return self._replace_with_skeleton(code, "long_code", f"{statements(code)} príkazov")
+            return self._replace_with_skeleton(code, "long_code", f"statements={statements(code)}")
         return code, None
 
     # --- záverečná kontrola celej odpovede ---

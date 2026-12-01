@@ -8,6 +8,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from services.i18n import L
 
 RUNNER_URL = os.environ.get("RUNNER_URL", "http://runner:6000")
 # musí byť väčší než najväčší možný beh (per-cvičenie timeout), aby backend
@@ -44,7 +45,7 @@ def execute(prelude, code, workdir_rel=None, timeout=None, separate_stderr=False
             return data
     except urllib.error.URLError:
         return {"ok": False, "output": "", "images": [], "runner_down": True,
-                "error": "Spúšťač kódu je momentálne nedostupný. Skús to o chvíľu."}
+                "error": L("Spúšťač kódu je momentálne nedostupný. Skús to o chvíľu.", "The code runner is currently unavailable. Try again in a moment.")}
     except Exception:
         return {"ok": False, "output": "", "images": [], "runner_down": True,
-                "error": "Kód sa nepodarilo spustiť."}
+                "error": L("Kód sa nepodarilo spustiť.", "The code could not be run.")}

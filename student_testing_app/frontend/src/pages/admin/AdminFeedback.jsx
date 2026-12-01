@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import AppShell from "../../components/AppShell";
-import { getLang, useI18n } from "../../lib/i18n";
+import { getLang, locale, option, useI18n } from "../../lib/i18n";
 import { useAdminGuard, useTitle } from "../../lib/hooks";
 
 const EMPTY_FORM = { qkey: "", label_sk: "", label_en: "", qtype: "select", options: "", required: true };
 
 export default function AdminFeedback() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Dotazník a spätná väzba (správa)");
+  useTitle("title.adminFeedback");
   const [questions, setQuestions] = useState(null);
   const [qError, setQError] = useState(false);
   const [published, setPublished] = useState(false);
@@ -159,7 +159,7 @@ export default function AdminFeedback() {
       <>
         {questions.map((q, idx) => {
           const label = lang === "en" ? q.label_en : q.label_sk;
-          const opts = q.options && q.options.length ? q.options.join(", ") : "—";
+          const opts = q.options && q.options.length ? q.options.map(option).join(", ") : "—";
           return (
             <div className="admin-q" data-id={q.id} key={q.id}>
               <div className="admin-q__main">
@@ -173,8 +173,8 @@ export default function AdminFeedback() {
                 {opts !== "—" && <div className="admin-q__opts">{opts}</div>}
               </div>
               <div className="admin-q__actions">
-                <button className="admin-order-btn" disabled={idx === 0} title="Hore" onClick={() => reorder(q.id, -1)}>▲</button>
-                <button className="admin-order-btn" disabled={idx === questions.length - 1} title="Dole" onClick={() => reorder(q.id, 1)}>▼</button>
+                <button className="admin-order-btn" disabled={idx === 0} title={tr("common.moveUp", "Hore")} onClick={() => reorder(q.id, -1)}>▲</button>
+                <button className="admin-order-btn" disabled={idx === questions.length - 1} title={tr("common.moveDown", "Dole")} onClick={() => reorder(q.id, 1)}>▼</button>
                 <button className="btn btn--secondary btn--sm" onClick={() => openEdit(q)}>{t("adminF.edit")}</button>
                 <button className="btn btn--danger-outline btn--sm" onClick={() => delQuestion(q.id)}>{t("adminF.delete")}</button>
               </div>
@@ -191,7 +191,7 @@ export default function AdminFeedback() {
   else if (!messages.length) msgContent = <p className="admin-muted">{tr("adminF.noMessages", "Zatiaľ žiadne správy.")}</p>;
   else {
     msgContent = messages.map((m) => {
-      const when = m.created_at ? new Date(m.created_at + (m.created_at.endsWith("Z") ? "" : "Z")).toLocaleString() : "";
+      const when = m.created_at ? new Date(m.created_at + (m.created_at.endsWith("Z") ? "" : "Z")).toLocaleString(locale()) : "";
       return (
         <div className="admin-q" key={m.id}>
           <div className="admin-q__main">
@@ -247,12 +247,12 @@ export default function AdminFeedback() {
           <div className="admin-modal__panel">
             <div className="admin-modal__header">
               <h2 id="q-modal-title">{modal ? modal.title : t("adminF.newQuestion")}</h2>
-              <button className="icon-btn" aria-label="Zavrieť" onClick={() => setModal(null)}>✕</button>
+              <button className="icon-btn" aria-label={tr("common.close", "Zavrieť")} onClick={() => setModal(null)}>✕</button>
             </div>
             <div className="admin-modal__body">
               <div className="form-field">
                 <label>{t("adminF.qkey")}</label>
-                <input type="text" id="q-key" placeholder="napr. gender" value={form.qkey} disabled={!!(modal && modal.editingId)}
+                <input type="text" id="q-key" placeholder={tr("adminF.qkeyPh", "napr. gender")} value={form.qkey} disabled={!!(modal && modal.editingId)}
                   onChange={(e) => setForm({ ...form, qkey: e.target.value })} />
               </div>
               <div className="form-field">
@@ -274,7 +274,7 @@ export default function AdminFeedback() {
               </div>
               <div className="form-field" id="q-options-field" style={{ display: form.qtype === "select" ? "flex" : "none" }}>
                 <label>{t("adminF.options")}</label>
-                <textarea id="q-options" rows={4} placeholder={"Áno\nNie"} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })}></textarea>
+                <textarea id="q-options" rows={4} placeholder={tr("adminF.optionsPh", "Áno\nNie")} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })}></textarea>
               </div>
               <label className="admin-check">
                 <input type="checkbox" id="q-required" checked={form.required} onChange={(e) => setForm({ ...form, required: e.target.checked })} />

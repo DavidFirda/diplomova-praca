@@ -18,6 +18,7 @@ from services import integrity as integrity_check
 from services.task_feedback import feedback_message
 from services import task_flow
 from services.task_log import log_event
+from services.i18n import L, current_lang
 
 admin_ulohy_bp = Blueprint("admin_ulohy", __name__)
 
@@ -36,7 +37,7 @@ def _loads(text):
 def _attempt_dict(t):
     feedback = _loads(t.feedback_json)
     if feedback:
-        feedback = {**feedback, "message": feedback_message(feedback.get("kind"), feedback.get("params"), "sk")}
+        feedback = {**feedback, "message": feedback_message(feedback.get("kind"), feedback.get("params"), current_lang())}
     return {
         "id": t.id, "attempt_no": t.attempt_no, "code": t.code, "is_correct": t.is_correct,
         "student_output": t.student_output, "error": t.error, "feedback": feedback,
@@ -53,7 +54,10 @@ def _event_dict(e):
 def _assignment_dict(a, question, attempts, events):
     return {
         "id": a.id, "question_id": a.question_id, "category": a.category,
-        "instruction": (question.instruction_sk or question.instruction) if question else "",
+        "subcategory": question.subcategory if question else None,
+        # pôvodné (EN) aj slovenské zadanie - frontend zobrazí podľa jazyka
+        "instruction": question.instruction if question else "",
+        "instruction_sk": question.instruction_sk if question else None,
         "input_data": question.input_data if question else "",
         "solution_code": question.output if question else "",
         "status": a.status, "is_correct": a.is_correct,
@@ -97,7 +101,7 @@ def flag_count(student_id):
 def user_ulohy(user_id):
     student = db.session.get(Student, user_id)
     if not student:
-        return jsonify({"error": "Používateľ neexistuje."}), 404
+        return jsonify({"error": L("Používateľ neexistuje.", "The user does not exist.")}), 404
 
     assignments = (TaskAssignment.query.filter_by(student_id=user_id)
                    .order_by(TaskAssignment.id).all())
@@ -126,16 +130,16 @@ def user_ulohy(user_id):
 def update_attempt(attempt_id):
     t = db.session.get(TaskAttempt, attempt_id)
     if not t:
-        return jsonify({"error": "Pokus neexistuje."}), 404
+        return jsonify({"error": L("Pokus neexistuje.", "The attempt does not exist.")}), 404
     data = request.get_json(silent=True) or {}
     before = {"code": t.code, "is_correct": t.is_correct}
 
     # zrušenie / obnovenie red flagu (kontrola originality) - samostatný zásah
     if "flag_dismissed" in data:
         if not isinstance(data["flag_dismissed"], bool):
-            return jsonify({"error": "Pole 'flag_dismissed' musí byť true/false."}), 400
+            return jsonify({"error": L("Pole 'flag_dismissed' musí byť true/false.", "Field 'flag_dismissed' must be true/false.")}), 400
         if not t.integrity_flag:
-            return jsonify({"error": "Pokus nemá red flag."}), 400
+            return jsonify({"error": L("Pokus nemá red flag.", "The attempt has no red flag.")}), 400
         t.flag_dismissed = data["flag_dismissed"]
         t.integrity_json = integrity_check.set_dismissed(t.integrity_json, t.flag_dismissed, current_user.id)
         log_event(t.student_id, "admin_edit", question_id=t.question_id, payload={
@@ -145,7 +149,7 @@ def update_attempt(attempt_id):
         })
         if "code" not in data and "is_correct" not in data:
             db.session.commit()
-            return jsonify({"message": "Red flag aktualizovaný.", "flag_dismissed": t.flag_dismissed})
+            return jsonify({"message": L("Red flag aktualizovaný.", "Red flag updated."), "flag_dismissed": t.flag_dismissed})
 
     if "code" in data:
         t.code = data["code"]
@@ -158,7 +162,7 @@ def update_attempt(attempt_id):
         "code_changed": before["code"] != t.code,
     })
     db.session.commit()
-    return jsonify({"message": "Pokus aktualizovaný."})
+    return jsonify({"message": L("Pokus aktualizovaný.", "Attempt updated.")})
 
 
 # ---------- Úprava výsledku úlohy ----------
@@ -167,11 +171,11 @@ def update_attempt(attempt_id):
 def update_assignment(assignment_id):
     a = db.session.get(TaskAssignment, assignment_id)
     if not a:
-        return jsonify({"error": "Úloha neexistuje."}), 404
+        return jsonify({"error": L("Úloha neexistuje.", "The task does not exist.")}), 404
     data = request.get_json(silent=True) or {}
     if "is_correct" in data:
         if a.status not in ("solved", "failed"):
-            return jsonify({"error": "Výsledok sa dá upraviť len pri uzavretej úlohe."}), 400
+            return jsonify({"error": L("Výsledok sa dá upraviť len pri uzavretej úlohe.", "The result can only be changed for a finished task.")}), 400
         before = a.status
         a.is_correct = bool(data["is_correct"])
         a.status = "solved" if a.is_correct else "failed"
@@ -187,7 +191,7 @@ def update_assignment(assignment_id):
             "before_status": before, "after_status": a.status,
         })
     db.session.commit()
-    return jsonify({"message": "Úloha aktualizovaná.", "status": a.status, "is_correct": a.is_correct})
+    return jsonify({"message": L("Úloha aktualizovaná.", "Task updated."), "status": a.status, "is_correct": a.is_correct})
 
 
 # ---------- Zmazanie ----------
@@ -202,14 +206,14 @@ def _delete_assignments(assignment_ids):
 def delete_assignment(assignment_id):
     a = db.session.get(TaskAssignment, assignment_id)
     if not a:
-        return jsonify({"error": "Úloha neexistuje."}), 404
+        return jsonify({"error": L("Úloha neexistuje.", "The task does not exist.")}), 404
     log_event(a.student_id, "admin_delete", a, payload={
         "admin_id": current_user.id, "target": "assignment", "status": a.status,
         "attempts_used": a.attempts_used,
     })
     _delete_assignments([a.id])     # log udalostí ostáva (pozri models_ulohy.TaskEvent)
     db.session.commit()
-    return jsonify({"message": "Úloha vymazaná."})
+    return jsonify({"message": L("Úloha vymazaná.", "Task deleted.")})
 
 
 @admin_ulohy_bp.route("/user/<int:user_id>", methods=["DELETE"])
@@ -221,4 +225,4 @@ def delete_user_ulohy(user_id):
     })
     _delete_assignments(ids)
     db.session.commit()
-    return jsonify({"message": "Úlohy používateľa vymazané."})
+    return jsonify({"message": L("Úlohy používateľa vymazané.", "The user's tasks were deleted.")})

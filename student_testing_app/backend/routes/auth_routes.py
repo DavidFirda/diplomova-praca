@@ -15,6 +15,7 @@ from services.mail_utils import send_email
 from services.test_flow import pretest_state
 from services import knowledge, task_flow
 from services.rate_limiter import rate_limited as _rate_limited, retry_after as _retry_after
+from services.i18n import L, current_lang
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -39,9 +40,9 @@ def _hash_token(raw_token: str) -> str:
 
 def _validate_password_strength(password: str) -> str | None:
     if not password or len(password) < 8:
-        return "Heslo musí mať aspoň 8 znakov."
+        return L("Heslo musí mať aspoň 8 znakov.", "The password must have at least 8 characters.")
     if password.lower() in ("password", "heslo12345", "12345678"):
-        return "Toto heslo je príliš jednoduché."
+        return L("Toto heslo je príliš jednoduché.", "This password is too simple.")
     return None
 
 
@@ -63,7 +64,7 @@ def register():
     # Registrácia len na pozvánku 
     if os.getenv("REGISTRATION_MODE", "invite").strip().lower() != "open":
         return jsonify({
-            "error": "Registrácia je možná len na pozvánku od administrátora.",
+            "error": L("Registrácia je možná len na pozvánku od administrátora.", "Registration is by invitation from an administrator only."),
             "error_key": "auth.inviteOnly",
         }), 403
 
@@ -75,23 +76,23 @@ def register():
     password = data.get("password") or ""
 
     if not name or not surname or not login or not email or not password:
-        return jsonify({"error": "Vyplň prosím všetky polia.", "error_key": "auth.fillAllFields"}), 400
+        return jsonify({"error": L("Vyplň prosím všetky polia.", "Please fill in all fields."), "error_key": "auth.fillAllFields"}), 400
 
     if not LOGIN_RE.match(login):
-        return jsonify({"error": "Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "error_key": "auth.invalidLogin"}), 400
+        return jsonify({"error": L("Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "The username may contain only letters, digits, '.', '_', '-' (3-50 characters)."), "error_key": "auth.invalidLogin"}), 400
 
     if not EMAIL_RE.match(email):
-        return jsonify({"error": "Neplatný formát emailu.", "error_key": "auth.invalidEmail"}), 400
+        return jsonify({"error": L("Neplatný formát emailu.", "Invalid email format."), "error_key": "auth.invalidEmail"}), 400
 
     pw_error = _validate_password_strength(password)
     if pw_error:
         return jsonify({"error": pw_error}), 400
 
     if Student.query.filter_by(login=login).first():
-        return jsonify({"error": "Tento login je už obsadený.", "error_key": "auth.loginTaken"}), 409
+        return jsonify({"error": L("Tento login je už obsadený.", "This username is already taken."), "error_key": "auth.loginTaken"}), 409
 
     if Student.query.filter_by(email=email).first():
-        return jsonify({"error": "Tento email je už zaregistrovaný.", "error_key": "auth.emailTaken"}), 409
+        return jsonify({"error": L("Tento email je už zaregistrovaný.", "This email is already registered."), "error_key": "auth.emailTaken"}), 409
 
     student = Student(name=name, surname=surname, login=login, email=email)
     student.set_password(password)
@@ -100,7 +101,7 @@ def register():
 
     # Po registrácii NEPRIHLASUJEME - používateľ sa musí prihlásiť sám.
     session.clear()
-    return jsonify({"message": "Registrácia úspešná!", "error_key": "auth.registerSuccess", "student": _student_public(student)}), 201
+    return jsonify({"message": L("Registrácia úspešná!", "Registration successful!"), "error_key": "auth.registerSuccess", "student": _student_public(student)}), 201
 
 
 ### Prihlásenie ###
@@ -111,13 +112,13 @@ def login():
     password = data.get("password") or ""
 
     if not identifier or not password:
-        return jsonify({"error": "Zadaj login/email a heslo.", "error_key": "auth.enterCredentials"}), 400
+        return jsonify({"error": L("Zadaj login/email a heslo.", "Enter your username/email and password."), "error_key": "auth.enterCredentials"}), 400
 
     limiter_key = f"login:{_client_ip()}:{identifier.lower()}"
     if _rate_limited(limiter_key, max_attempts=10, window_seconds=300):
         secs = _retry_after(limiter_key, window_seconds=300)
         return jsonify({
-            "error": "Príliš veľa pokusov o prihlásenie. Skús to znova o pár minút.",
+            "error": L("Príliš veľa pokusov o prihlásenie. Skús to znova o pár minút.", "Too many sign-in attempts. Try again in a few minutes."),
             "error_key": "auth.tooManyLogin",
             "retry_after": secs,
         }), 429
@@ -129,12 +130,12 @@ def login():
     # Zámerne rovnaká chybová hláška pre "neexistuje" aj "zlé heslo" -
     # nechceme útočníkovi prezradiť, ktoré loginy/emaily v systéme existujú.
     if not student or not student.check_password(password):
-        return jsonify({"error": "Nesprávny login/email alebo heslo.", "error_key": "auth.wrongCredentials"}), 401
+        return jsonify({"error": L("Nesprávny login/email alebo heslo.", "Wrong username/email or password."), "error_key": "auth.wrongCredentials"}), 401
 
     session.clear()                       # nové prihlásenie = čistá session
     login_user(student, remember=False)   # cookie zanikne po zatvorení prehliadača
 
-    return jsonify({"message": "Prihlásenie úspešné.", "error_key": "auth.loginSuccess", "student": _student_public(student)}), 200
+    return jsonify({"message": L("Prihlásenie úspešné.", "Signed in successfully."), "error_key": "auth.loginSuccess", "student": _student_public(student)}), 200
 
 
 ### Odhlásenie ###
@@ -142,7 +143,7 @@ def login():
 def logout():
     logout_user()
     session.clear()
-    return jsonify({"message": "Odhlásené.", "error_key": "auth.loggedOut"}), 200
+    return jsonify({"message": L("Odhlásené.", "Signed out."), "error_key": "auth.loggedOut"}), 200
 
 
 ### Info o aktuálne prihlásenom študentovi (podľa session cookie) ###
@@ -174,23 +175,23 @@ def update_profile():
     # Email - validácia + kontrola, či ho nemá niekto iný
     if email and email != student.email:
         if not EMAIL_RE.match(email):
-            return jsonify({"error": "Neplatný formát emailu.", "error_key": "auth.invalidEmail"}), 400
+            return jsonify({"error": L("Neplatný formát emailu.", "Invalid email format."), "error_key": "auth.invalidEmail"}), 400
         existing = Student.query.filter_by(email=email).first()
         if existing and existing.id != student.id:
-            return jsonify({"error": "Tento email už používa iný účet.", "error_key": "auth.emailUsedByOther"}), 409
+            return jsonify({"error": L("Tento email už používa iný účet.", "This email is already used by another account."), "error_key": "auth.emailUsedByOther"}), 409
         student.email = email
 
     # Login - validácia + kontrola unikátnosti
     if login and login != student.login:
         if not LOGIN_RE.match(login):
-            return jsonify({"error": "Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "error_key": "auth.invalidLogin"}), 400
+            return jsonify({"error": L("Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "The username may contain only letters, digits, '.', '_', '-' (3-50 characters)."), "error_key": "auth.invalidLogin"}), 400
         existing = Student.query.filter_by(login=login).first()
         if existing and existing.id != student.id:
-            return jsonify({"error": "Tento login už používa iný účet.", "error_key": "auth.loginUsedByOther"}), 409
+            return jsonify({"error": L("Tento login už používa iný účet.", "This username is already used by another account."), "error_key": "auth.loginUsedByOther"}), 409
         student.login = login
 
     db.session.commit()
-    return jsonify({"message": "Profil bol aktualizovaný.", "error_key": "auth.profileUpdated", "student": _student_public(student)}), 200
+    return jsonify({"message": L("Profil bol aktualizovaný.", "Profile updated."), "error_key": "auth.profileUpdated", "student": _student_public(student)}), 200
 
 
 ### Prehľad pre dashboard prihláseného študenta ###
@@ -293,7 +294,7 @@ def change_password():
 
     student = current_user._get_current_object()
     if not student.check_password(current_password):
-        return jsonify({"error": "Aktuálne heslo nie je správne.", "error_key": "auth.wrongCurrentPassword"}), 401
+        return jsonify({"error": L("Aktuálne heslo nie je správne.", "The current password is not correct."), "error_key": "auth.wrongCurrentPassword"}), 401
 
     pw_error = _validate_password_strength(new_password)
     if pw_error:
@@ -304,7 +305,7 @@ def change_password():
     student.reset_token_expires_at = None
     db.session.commit()
 
-    return jsonify({"message": "Heslo bolo zmenené.", "error_key": "auth.passwordChanged"}), 200
+    return jsonify({"message": L("Heslo bolo zmenené.", "Password changed."), "error_key": "auth.passwordChanged"}), 200
 
 
 ### Žiadosť o reset hesla (zabudnuté heslo) ###
@@ -314,13 +315,13 @@ def forgot_password():
     email = (data.get("email") or "").strip().lower()
 
     if not email or not EMAIL_RE.match(email):
-        return jsonify({"error": "Zadaj platný email.", "error_key": "auth.enterValidEmail"}), 400
+        return jsonify({"error": L("Zadaj platný email.", "Enter a valid email."), "error_key": "auth.enterValidEmail"}), 400
 
     limiter_key = f"forgot:{_client_ip()}:{email}"
     if _rate_limited(limiter_key, max_attempts=5, window_seconds=900):
         secs = _retry_after(limiter_key, window_seconds=900)
         return jsonify({
-            "error": "Príliš veľa žiadostí. Skús to znova neskôr.",
+            "error": L("Príliš veľa žiadostí. Skús to znova neskôr.", "Too many requests. Try again later."),
             "error_key": "auth.tooManyForgot",
             "retry_after": secs,
         }), 429
@@ -330,7 +331,7 @@ def forgot_password():
     # Vždy rovnaká odpoveď bez ohľadu na to, či email existuje -
     # zabraňuje "user enumeration" (zisťovaniu, kto je v systéme zaregistrovaný).
     generic_response = jsonify({
-        "message": "Ak je tento email zaregistrovaný, poslali sme naň link na reset hesla.",
+        "message": L("Ak je tento email zaregistrovaný, poslali sme naň link na reset hesla.", "If this email is registered, we have sent a password reset link to it."),
         "message_key": "forgot.sent"
     })
 
@@ -345,17 +346,39 @@ def forgot_password():
     frontend_base_url = current_app.config.get("FRONTEND_BASE_URL", "http://localhost:5000")
     reset_link = f"{frontend_base_url}/reset-password?uid={student.id}&token={raw_token}"
 
+    # e-mail v jazyku, v ktorom študent žiadal o reset (cookie jazyka z frontendu)
+    en = current_lang() == "en"
+    T = {
+        "hi": "Hi" if en else "Ahoj",
+        "intro": ("Someone (hopefully you) asked to reset the password of your account."
+                  if en else "Niekto (dúfajme že ty) požiadal o reset hesla k tvojmu účtu."),
+        "click_text": (f"Click the following link within {RESET_TOKEN_TTL_MINUTES} minutes to set a new password:"
+                       if en else f"Klikni na nasledujúci link do {RESET_TOKEN_TTL_MINUTES} minút, aby si nastavil nové heslo:"),
+        "click_html": (f"Click the button below to set a new password. The link is valid for "
+                       f"<strong>{RESET_TOKEN_TTL_MINUTES} minutes</strong>."
+                       if en else f"Klikni na tlačidlo nižšie a nastav si nové heslo. Odkaz je platný "
+                       f"<strong>{RESET_TOKEN_TTL_MINUTES} minút</strong>."),
+        "button": "Set a new password" if en else "Nastaviť nové heslo",
+        "copy": ("If the button does not work, copy this link into your browser:"
+                 if en else "Ak tlačidlo nefunguje, skopíruj do prehliadača tento odkaz:"),
+        "ignore": ("If you did not ask for a reset, just ignore this email - your password stays unchanged."
+                   if en else "Ak si o reset nežiadal, tento email jednoducho ignoruj - tvoje heslo ostáva nezmenené."),
+        "footer": ("AdaptPy &middot; adaptive Python programming practice"
+                   if en else "AdaptPy &middot; adaptívne precvičovanie programovania v Pythone"),
+        "subject": "AdaptPy – password reset" if en else "AdaptPy – reset hesla",
+    }
+
     text_body = (
-        f"Ahoj {student.name},\n\n"
-        f"Niekto (dúfajme že ty) požiadal o reset hesla k tvojmu účtu.\n"
-        f"Klikni na nasledujúci link do {RESET_TOKEN_TTL_MINUTES} minút, aby si nastavil nové heslo:\n\n"
+        f"{T['hi']} {student.name},\n\n"
+        f"{T['intro']}\n"
+        f"{T['click_text']}\n\n"
         f"{reset_link}\n\n"
-        f"Ak si o reset nežiadal, tento email jednoducho ignoruj - tvoje heslo ostáva nezmenené.\n"
+        f"{T['ignore']}\n"
     )
 
     html_body = f"""\
 <!DOCTYPE html>
-<html lang="sk">
+<html lang="{'en' if en else 'sk'}">
 <body style="margin:0; padding:0; background:#f4f6f8; font-family:Arial,Helvetica,sans-serif;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f6f8; padding:24px 0;">
     <tr>
@@ -369,34 +392,32 @@ def forgot_password():
           </tr>
           <tr>
             <td style="padding:28px;">
-              <p style="margin:0 0 14px; font-size:15px; color:#222;">Ahoj {student.name},</p>
+              <p style="margin:0 0 14px; font-size:15px; color:#222;">{T['hi']} {student.name},</p>
               <p style="margin:0 0 14px; font-size:15px; color:#222;">
-                Niekto (dúfajme že ty) požiadal o reset hesla k tvojmu účtu.
-                Klikni na tlačidlo nižšie a nastav si nové heslo. Odkaz je platný
-                <strong>{RESET_TOKEN_TTL_MINUTES} minút</strong>.
+                {T['intro']}
+                {T['click_html']}
               </p>
               <p style="margin:24px 0; text-align:center;">
                 <a href="{reset_link}"
                    style="background:#1c3f60; color:#ffffff; text-decoration:none;
                           padding:12px 28px; border-radius:6px; font-size:15px; display:inline-block;">
-                  Nastaviť nové heslo
+                  {T['button']}
                 </a>
               </p>
               <p style="margin:0 0 8px; font-size:13px; color:#666;">
-                Ak tlačidlo nefunguje, skopíruj do prehliadača tento odkaz:
+                {T['copy']}
               </p>
               <p style="margin:0 0 18px; font-size:13px; word-break:break-all;">
                 <a href="{reset_link}" style="color:#1c3f60;">{reset_link}</a>
               </p>
               <p style="margin:0; font-size:13px; color:#666;">
-                Ak si o reset nežiadal, tento email jednoducho ignoruj -
-                tvoje heslo ostáva nezmenené.
+                {T['ignore']}
               </p>
             </td>
           </tr>
           <tr>
             <td style="background:#f0f2f4; padding:14px 28px; font-size:12px; color:#999; text-align:center;">
-              AdaptPy &middot; adaptívne precvičovanie programovania v Pythone
+              {T['footer']}
             </td>
           </tr>
         </table>
@@ -408,7 +429,7 @@ def forgot_password():
 
     send_email(
         to_email=student.email,
-        subject="Reset hesla - AdaptPy",
+        subject=T["subject"],
         text_body=text_body,
         html_body=html_body,
     )
@@ -425,7 +446,7 @@ def reset_password():
     new_password = data.get("new_password") or ""
 
     if not uid or not raw_token:
-        return jsonify({"error": "Neplatný alebo neúplný odkaz na reset hesla.", "error_key": "auth.invalidResetLink"}), 400
+        return jsonify({"error": L("Neplatný alebo neúplný odkaz na reset hesla.", "Invalid or incomplete password reset link."), "error_key": "auth.invalidResetLink"}), 400
 
     pw_error = _validate_password_strength(new_password)
     if pw_error:
@@ -433,18 +454,18 @@ def reset_password():
 
     student = Student.query.get(uid)
     if not student or not student.reset_token_hash or not student.reset_token_expires_at:
-        return jsonify({"error": "Odkaz na reset hesla je neplatný alebo už bol použitý.", "error_key": "auth.resetLinkUsed"}), 400
+        return jsonify({"error": L("Odkaz na reset hesla je neplatný alebo už bol použitý.", "The password reset link is invalid or has already been used."), "error_key": "auth.resetLinkUsed"}), 400
 
     expires_at = student.reset_token_expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
 
     if datetime.now(timezone.utc) > expires_at:
-        return jsonify({"error": "Platnosť odkazu vypršala. Vyžiadaj si prosím nový.", "error_key": "auth.resetLinkExpired"}), 400
+        return jsonify({"error": L("Platnosť odkazu vypršala. Vyžiadaj si prosím nový.", "The link has expired. Please request a new one."), "error_key": "auth.resetLinkExpired"}), 400
 
     # secrets.compare_digest chráni pred "timing attack" pri porovnávaní tokenu
     if not secrets.compare_digest(student.reset_token_hash, _hash_token(raw_token)):
-        return jsonify({"error": "Odkaz na reset hesla je neplatný alebo už bol použitý.", "error_key": "auth.resetLinkUsed"}), 400
+        return jsonify({"error": L("Odkaz na reset hesla je neplatný alebo už bol použitý.", "The password reset link is invalid or has already been used."), "error_key": "auth.resetLinkUsed"}), 400
 
     student.set_password(new_password)
     # Token je jednorazový - po použití ho zneplatníme
@@ -452,4 +473,4 @@ def reset_password():
     student.reset_token_expires_at = None
     db.session.commit()
 
-    return jsonify({"message": "Heslo bolo úspešne zmenené. Môžeš sa prihlásiť.", "error_key": "auth.passwordResetDone"}), 200
+    return jsonify({"message": L("Heslo bolo úspešne zmenené. Môžeš sa prihlásiť.", "Password changed successfully. You can sign in now."), "error_key": "auth.passwordResetDone"}), 200

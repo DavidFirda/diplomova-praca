@@ -8,7 +8,7 @@ import { errText, msg } from "../lib/auth";
 
 export default function ForgotPassword() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Zabudnuté heslo");
+  useTitle("title.forgotPassword");
   const buddies = useRef(null);
   const [email, setEmail] = useState("");
   const [info, setInfo] = useState(null);
@@ -55,7 +55,7 @@ export default function ForgotPassword() {
             </p>
             <form id="forgot-password-form" onSubmit={submit}>
               <label htmlFor="email">{t("forgot.emailLabel")}</label>
-              <input type="email" id="email" autoComplete="email" placeholder="meno@email.sk" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input type="email" id="email" autoComplete="email" placeholder={tr("ph.email", "meno@email.sk")} required value={email} onChange={(e) => setEmail(e.target.value)} />
               <button type="submit">{t("forgot.submit")}</button>
             </form>
             <p id="info-message" className="info-message" style={{ display: info != null ? "block" : "none" }}>{info}</p>

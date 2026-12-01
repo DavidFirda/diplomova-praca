@@ -23,6 +23,8 @@ from models import db, Student
 from models_ai import AssistantConversation, AssistantMessage, AssistantSource
 from services.ai import config as ai_config
 from services.ai import llm
+from services.i18n import L, current_lang
+from taxonomy import label
 
 admin_assistant_bp = Blueprint("admin_assistant", __name__)
 
@@ -58,16 +60,16 @@ def save_settings():
     data = request.get_json(silent=True) or {}
     model = data.get("chat_model")
     if model is not None and len(str(model)) > 100:
-        return jsonify({"error": "Názov modelu je príliš dlhý."}), 400
+        return jsonify({"error": L("Názov modelu je príliš dlhý.", "The model name is too long.")}), 400
     think = data.get("think")
     if think is not None and str(think).lower() not in ("", "true", "false", "low", "medium", "high"):
-        return jsonify({"error": "think musí byť true, false, low, medium alebo high."}), 400
+        return jsonify({"error": L("think musí byť true, false, low, medium alebo high.", "think must be true, false, low, medium or high.")}), 400
     temperature = data.get("temperature")
     if temperature not in (None, ""):
         try:
             float(temperature)
         except (TypeError, ValueError):
-            return jsonify({"error": "Teplota musí byť číslo."}), 400
+            return jsonify({"error": L("Teplota musí byť číslo.", "Temperature must be a number.")}), 400
     ai_config.save_runtime(
         model=None if model is None else str(model),
         think=None if think is None else str(think),
@@ -90,7 +92,7 @@ def test_model():
                 max_tokens=cfg.max_tokens_think if cfg.think not in (None, False) else 120,
                 temperature=cfg.temperature, think=cfg.think)
     except llm.Busy:
-        return jsonify({"ok": False, "error": "Model je práve vyťažený."}), 503
+        return jsonify({"ok": False, "error": L("Model je práve vyťažený.", "The model is busy right now.")}), 503
     except llm.LlmUnavailable as e:
         return jsonify({"ok": False, "error": str(e)}), 503
     return jsonify({"ok": True, "text": text, "stats": stats})
@@ -134,11 +136,12 @@ def _context_label(conv):
     if conv.mode == "exercise" and conv.exercise_id:
         from models_exercises import Exercise
         ex = db.session.get(Exercise, conv.exercise_id)
-        return f"Cvičenie: {ex.title_sk if ex else conv.exercise_id}"
+        title = (ex.title_sk if L("sk", "en") == "sk" else (ex.title_en or ex.title_sk)) if ex else conv.exercise_id
+        return f"{L('Cvičenie', 'Exercise')}: {title}"
     if conv.mode == "task" and conv.assignment_id:
         from models_ulohy import TaskAssignment
         a = db.session.get(TaskAssignment, conv.assignment_id)
-        return f"Úloha #{conv.assignment_id}" + (f" ({a.category})" if a else "")
+        return f"{L('Úloha', 'Task')} #{conv.assignment_id}" + (f" ({label(a.category, current_lang())})" if a else "")
     return "Dashboard"
 
 
@@ -209,7 +212,7 @@ def _message_dict(m, sources):
 def conversation_detail(cid):
     conv = db.session.get(AssistantConversation, cid)
     if conv is None:
-        return jsonify({"error": "Konverzácia neexistuje."}), 404
+        return jsonify({"error": L("Konverzácia neexistuje.", "The conversation does not exist.")}), 404
     msgs = AssistantMessage.query.filter_by(conversation_id=cid).order_by(AssistantMessage.id).all()
     srcs = {}
     if msgs:
@@ -234,7 +237,7 @@ def conversation_detail(cid):
 def conversation_delete(cid):
     conv = db.session.get(AssistantConversation, cid)
     if conv is None:
-        return jsonify({"error": "Konverzácia neexistuje."}), 404
+        return jsonify({"error": L("Konverzácia neexistuje.", "The conversation does not exist.")}), 404
     msg_ids = [m.id for m in AssistantMessage.query.filter_by(conversation_id=cid).all()]
     if msg_ids:
         AssistantSource.query.filter(AssistantSource.message_id.in_(msg_ids)).delete(synchronize_session=False)

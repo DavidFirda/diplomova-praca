@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import AppShell from "../../components/AppShell";
 import Link from "../../components/Link";
 import OrigFlag, { OrigChip } from "../../components/OrigFlag";
-import { useI18n } from "../../lib/i18n";
+import { questionText, useI18n } from "../../lib/i18n";
 import { useTitle } from "../../lib/hooks";
 import { go } from "../../lib/nav";
 import { Chip, SaveButton, StudentHead, useOpenState } from "./shared";
@@ -37,7 +37,7 @@ function Answer({ a, idx, reload }) {
       </div>
       <details className="ux-cell__prompt" style={{ margin: "6px 0 8px" }}>
         <summary>{tr("adminUL.instruction", "Zadanie a riešenie")}</summary>
-        <pre className="ux-code ux-code--muted">{`${a.instruction == null ? "" : a.instruction}\n\nInput: ${a.input_data == null ? "" : a.input_data}`}</pre>
+        <pre className="ux-code ux-code--muted">{`${questionText(a)}\n\n${tr("test.input", "Vstup")}: ${a.input_data == null ? "" : a.input_data}`}</pre>
         <div className="ux-cell__answer-label">{tr("adminUL.solution", "Správne riešenie")}</div>
         <pre className="ux-code">{a.solution_code}</pre>
       </details>
@@ -111,7 +111,7 @@ function SectionCard({ sKey, num, title, answers, answered, correct, total, done
 
 export default function AdminUserTests() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Testy používateľa");
+  useTitle("title.adminUserTests");
   const [params] = useSearchParams();
   const uid = params.get("uid");
   const [data, setData] = useState(null);

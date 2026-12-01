@@ -387,7 +387,7 @@ function firstLine(code) {
 
 export default function Exercise() {
   const { t, tr: trl, pick } = useI18n();
-  useTitle("AdaptPy – Cvičenie");
+  useTitle("title.exercise");
   const [params] = useSearchParams();
   const exId = params.get("id");
   const [lockedMsg, setLockedMsg] = useState(() => (exId ? null : tr("ex.badId", "Chýba identifikátor cvičenia.")));

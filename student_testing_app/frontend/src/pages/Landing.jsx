@@ -8,14 +8,19 @@ import { accessGranted, getCachedAuth, grantAccess } from "../lib/session";
 import { getAccessCode } from "../lib/config";
 import { go } from "../lib/nav";
 
-const DEMO_CODE = `<span class="lc-line"><span class="k">def</span> <span class="f">bez_duplikatov</span>(zoznam):</span>
-<span class="lc-line">    videne = []</span>
-<span class="lc-line">    <span class="k">for</span> x <span class="k">in</span> zoznam:</span>
-<span class="lc-line">        <span class="k">if</span> x <span class="k">not in</span> videne:</span>
-<span class="lc-line">            videne.append(x)</span>
-<span class="lc-line">    <span class="k">return</span> videne</span>
+// ukážkový kód na úvodnej stránke - názvy v jazyku používateľa
+const DEMO_NAMES = {
+  sk: { fn: "bez_duplikatov", arg: "zoznam", seen: "videne", file: "riesenie.py" },
+  en: { fn: "remove_duplicates", arg: "items", seen: "seen", file: "solution.py" },
+};
+const demoCode = ({ fn, arg, seen }) => `<span class="lc-line"><span class="k">def</span> <span class="f">${fn}</span>(${arg}):</span>
+<span class="lc-line">    ${seen} = []</span>
+<span class="lc-line">    <span class="k">for</span> x <span class="k">in</span> ${arg}:</span>
+<span class="lc-line">        <span class="k">if</span> x <span class="k">not in</span> ${seen}:</span>
+<span class="lc-line">            ${seen}.append(x)</span>
+<span class="lc-line">    <span class="k">return</span> ${seen}</span>
 <span class="lc-line"> </span>
-<span class="lc-line"><span class="c">&gt;&gt;&gt;</span> bez_duplikatov([<span class="n">3</span>, <span class="n">1</span>, <span class="n">3</span>, <span class="n">2</span>, <span class="n">1</span>])</span>
+<span class="lc-line"><span class="c">&gt;&gt;&gt;</span> ${fn}([<span class="n">3</span>, <span class="n">1</span>, <span class="n">3</span>, <span class="n">2</span>, <span class="n">1</span>])</span>
 <span class="lc-line lc-out">[<span class="n">3</span>, <span class="n">1</span>, <span class="n">2</span>]</span>`;
 
 function AccessOverlay() {
@@ -61,8 +66,8 @@ function AccessOverlay() {
 }
 
 export default function Landing() {
-  const { t } = useI18n();
-  useTitle("AdaptPy");
+  const { t, lang } = useI18n();
+  useTitle("title.landing");
   const location = useLocation();
   const [ctaHref, setCtaHref] = useState(getCachedAuth() ? "/dashboard" : "/login");
   const [askAccess, setAskAccess] = useState(false);
@@ -95,9 +100,9 @@ export default function Landing() {
             <div className="lc-window">
               <div className="lc-bar">
                 <span className="lc-dot"></span><span className="lc-dot"></span><span className="lc-dot"></span>
-                <span className="lc-file">riesenie.py</span>
+                <span className="lc-file">{(DEMO_NAMES[lang] || DEMO_NAMES.sk).file}</span>
               </div>
-              <pre className="lc-code" dangerouslySetInnerHTML={{ __html: DEMO_CODE }} />
+              <pre className="lc-code" dangerouslySetInnerHTML={{ __html: demoCode(DEMO_NAMES[lang] || DEMO_NAMES.sk) }} />
               <div className="lc-badge"><span className="lc-badge__ic"></span><span>{t("index.demoOk")}</span></div>
             </div>
           </div>

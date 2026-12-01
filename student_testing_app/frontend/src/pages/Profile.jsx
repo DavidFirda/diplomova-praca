@@ -9,7 +9,7 @@ const EMPTY = { name: "", surname: "", email: "", login: "" };
 
 export default function Profile() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Profil");
+  useTitle("title.profile");
   const [form, setForm] = useState(EMPTY);
   const [role, setRole] = useState(null);
   const [info, setInfo] = useState(null);

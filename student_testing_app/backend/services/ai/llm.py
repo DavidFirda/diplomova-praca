@@ -14,6 +14,7 @@ import threading
 import time
 
 import requests
+from services.i18n import L
 
 
 class LlmUnavailable(Exception):
@@ -111,10 +112,10 @@ def chat_stream(cfg, messages, max_tokens=None, temperature=None):
                     yield {"type": "done", "stats": _stats(chunk, t0, first)}
                     return
     except requests.RequestException as e:
-        raise LlmUnavailable(f"Ollama nie je dostupná: {e}") from e
+        raise LlmUnavailable(L("Ollama nie je dostupná", "Ollama is not available") + f": {e}") from e
     except ValueError as e:
-        raise LlmUnavailable(f"Neplatná odpoveď Ollamy: {e}") from e
-    raise LlmUnavailable("Odpoveď modelu sa nečakane skončila.")
+        raise LlmUnavailable(L("Neplatná odpoveď Ollamy", "Invalid response from Ollama") + f": {e}") from e
+    raise LlmUnavailable(L("Odpoveď modelu sa nečakane skončila.", "The model's answer ended unexpectedly."))
 
 
 def chat(cfg, messages, max_tokens=400, temperature=0.0, think=False, fmt=None):
@@ -126,7 +127,7 @@ def chat(cfg, messages, max_tokens=400, temperature=0.0, think=False, fmt=None):
     try:
         r = requests.post(f"{cfg.ollama_url}/api/chat", json=payload, timeout=(10, cfg.request_timeout))
     except requests.RequestException as e:
-        raise LlmUnavailable(f"Ollama nie je dostupná: {e}") from e
+        raise LlmUnavailable(L("Ollama nie je dostupná", "Ollama is not available") + f": {e}") from e
     if r.status_code != 200:
         raise LlmUnavailable(_error_text(r))
     data = r.json()
@@ -142,7 +143,7 @@ def embed(cfg, texts, timeout=600, keep_alive=None):
                                 "keep_alive": cfg.embed_keep_alive if keep_alive is None else keep_alive},
                           timeout=(10, timeout))
     except requests.RequestException as e:
-        raise LlmUnavailable(f"Ollama nie je dostupná: {e}") from e
+        raise LlmUnavailable(L("Ollama nie je dostupná", "Ollama is not available") + f": {e}") from e
     if r.status_code != 200:
         raise LlmUnavailable(_error_text(r))
     return r.json()["embeddings"]
@@ -157,7 +158,7 @@ def health(cfg):
         r.raise_for_status()
         names = [m.get("name", "") for m in r.json().get("models", [])]
     except (requests.RequestException, ValueError) as e:
-        out["error"] = f"Ollama nie je dostupná na {cfg.ollama_url}: {e}"
+        out["error"] = L("Ollama nie je dostupná na", "Ollama is not available at") + f" {cfg.ollama_url}: {e}"
         return out
 
     def present(model):

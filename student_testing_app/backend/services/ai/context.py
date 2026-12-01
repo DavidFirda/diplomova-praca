@@ -22,6 +22,8 @@ from services.extract_starter_code import extract_starter_code
 from services.settings import questionnaire_published, sections_state
 from services.task_feedback import feedback_payload
 from services.test_flow import get_question, pretest_state
+from taxonomy import label
+from services.i18n import L
 
 MAX_CODE = 6000
 MAX_SECTION = 3500
@@ -114,10 +116,11 @@ def dashboard_context(student, lang="sk"):
         summary = task_flow.dashboard_summary(sid)
         data["tasks"] = {
             "stats": summary["stats"],
-            "topic_mastery_percent": {m["category"]: m["percent"] for m in summary["mastery"]
+            "topic_mastery_percent": {label(m["category"], lang): m["percent"] for m in summary["mastery"]
                                       if m["percent"] is not None},
-            "topics_without_results": [m["category"] for m in summary["mastery"] if m["percent"] is None],
-            "task_in_progress": ({"category": summary["current"]["category"],
+            "topics_without_results": [label(m["category"], lang) for m in summary["mastery"]
+                                       if m["percent"] is None],
+            "task_in_progress": ({"category": label(summary["current"]["category"], lang),
                                   "attempts_used": summary["current"]["attempts_used"],
                                   "max_attempts": summary["current"]["max_attempts"]}
                                  if summary["current"] else None),
@@ -175,13 +178,13 @@ def exercise_context(student, exercise_id, cell_index=None, cell_code=None, cell
     """
     ex = db.session.get(Exercise, exercise_id)
     if ex is None or not ex.published:
-        raise ContextError("Cvičenie neexistuje.", 404)
+        raise ContextError(L("Cvičenie neexistuje.", "The exercise does not exist."), 404)
     if not exercise_unlocked(student.id, ex.id):
-        raise ContextError("Cvičenie je zamknuté.", 403)
+        raise ContextError(L("Cvičenie je zamknuté.", "The exercise is locked."), 403)
     try:
         nb = _load_notebook(ex)
     except (OSError, ValueError):
-        raise ContextError("Notebook sa nepodarilo načítať.", 500)
+        raise ContextError(L("Notebook sa nepodarilo načítať.", "The notebook could not be loaded."), 500)
 
     title = (ex.title_en or ex.title_sk) if lang == "en" else (ex.title_sk or ex.title_en)
     cells, code_i, last_md, section_for = [], 0, "", {}
@@ -253,7 +256,7 @@ def _first_line(code):
 def task_context(student, assignment_id, current_code=None, lang="sk"):
     a = db.session.get(TaskAssignment, assignment_id)
     if a is None or a.student_id != student.id:
-        raise ContextError("Úloha neexistuje.", 404)
+        raise ContextError(L("Úloha neexistuje.", "The task does not exist."), 404)
     q = get_question(a.question_id)
     instruction = (q.instruction_sk or q.instruction) if lang == "sk" else (q.instruction or q.instruction_sk)
     attempt = task_flow.last_attempt(a)
@@ -264,8 +267,9 @@ def task_context(student, assignment_id, current_code=None, lang="sk"):
         except ValueError:
             feedback = None
 
+    topic = label(q.category, lang) + (f" › {label(q.subcategory, lang)}" if q.subcategory else "")
     parts = [
-        f"TASK (category: {q.category}):\n{instruction}",
+        f"TASK (category: {topic}):\n{instruction}",
         f"TASK INPUT:\n{q.input_data or 'None'}",
         f"STARTER CODE SHOWN TO THE STUDENT:\n```python\n{extract_starter_code(q.output or '')}\n```",
         f"STATE: attempt {a.attempts_used} of {task_flow.MAX_ATTEMPTS} used, wrong attempts: {a.wrong_attempts}, "
@@ -292,7 +296,7 @@ def task_context(student, assignment_id, current_code=None, lang="sk"):
         "assignment": a,
         "question": q,
         "text": "\n\n".join(parts),
-        "retrieval_query": f"{instruction}\n{q.category}",
+        "retrieval_query": f"{instruction}\n{topic}",
         "reference": q.output or "",
         "starter": extract_starter_code(q.output or ""),
         "meta": {"assignment_id": a.id, "question_id": q.id, "attempts_used": a.attempts_used,

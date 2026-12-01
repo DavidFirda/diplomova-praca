@@ -5,6 +5,10 @@ export function errText(data) {
     const v = tr(data.error_key, null);
     if (v) return v;
   }
+  if (data && data.message_key && !data.error) {
+    const v = tr(data.message_key, null);
+    if (v) return v;
+  }
   return (data && (data.error || data.message)) || tr("msg.unknownError", "Neznáma chyba.");
 }
 

@@ -5,6 +5,7 @@ from collections import Counter
 from io import BytesIO
 import pandas as pd
 from flask import current_app
+from services.i18n import L
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -89,7 +90,7 @@ def export_students_full():
         rows.extend(sessions.values())
 
     if not rows:
-        return jsonify({"error": "Žiadne dáta na export."}), 404
+        return jsonify({"error": L("Žiadne dáta na export.", "No data to export.")}), 404
 
     df = pd.DataFrame(rows)
 
@@ -187,7 +188,7 @@ def get_all_students():
                 "success_rate": f"{pred_rate:.1f}%" if pred_total > 0 else "N/A",
                 "category_success": pred_success,
                 "weak_categories": pred_weak,
-                "categories": pred_counts if pred_used else ["Žiadne odpovede"]
+                "categories": pred_counts if pred_used else [L("Žiadne odpovede", "No answers")]
             },
 
             "main_tests": session_results 
@@ -348,7 +349,7 @@ def feedback_summary():
     total = len(feedbacks)
 
     if total == 0:
-        return jsonify({"error": "Žiadne odpovede ešte neboli zaznamenané."}), 404
+        return jsonify({"error": L("Žiadne odpovede ešte neboli zaznamenané.", "No answers have been recorded yet.")}), 404
 
     fields_to_summarize = [
         "gender",

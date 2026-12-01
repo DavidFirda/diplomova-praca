@@ -5,7 +5,7 @@ import { useAdminGuard, useTitle } from "../../lib/hooks";
 
 export default function AdminTests() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Správa testov");
+  useTitle("title.adminTests");
   const [enabled, setEnabled] = useState(true);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);

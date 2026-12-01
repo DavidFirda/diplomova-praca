@@ -18,6 +18,7 @@ from services import integrity as integrity_check
 from services.extract_starter_code import extract_starter_code
 from services.mail_utils import send_email
 from services.settings import questionnaire_published, tests_enabled
+from services.i18n import L
 from services.test_flow import (
     MAIN_TEST_TOTAL, QuestionFlow,
     answered_question_ids, build_selector, get_question, get_retries_used, get_turn,
@@ -33,7 +34,7 @@ def _tests_disabled():
     if tests_enabled() or current_user.is_admin:
         return None
     return jsonify({
-        "error": "Testy sú momentálne nedostupné.",
+        "error": L("Testy sú momentálne nedostupné.", "Tests are currently unavailable."),
         "error_key": "test.sectionDisabled",
     }), 403
 
@@ -95,7 +96,7 @@ def start_main_test():
         return blocked
     if not pretest_state(student_id)["done"]:
         return jsonify({
-            "error": "Najprv musíš dokončiť predtest.",
+            "error": L("Najprv musíš dokončiť predtest.", "You need to finish the pre-test first."),
             "error_key": "test.pretestRequired",
         }), 403
 
@@ -120,7 +121,7 @@ def start_main_test():
         question = build_selector(student_id, prog.test_session, excluded_ids=answered).select()
         if question is None:
             db.session.rollback()
-            return jsonify({"error": "Žiadne ďalšie otázky"}), 404
+            return jsonify({"error": L("Žiadne ďalšie otázky", "No more questions")}), 404
         prog.current_question_id = question.id
 
     payload = question_payload(question, **meta)
@@ -147,7 +148,7 @@ def _check_turn(student_id, test_type, question_id):
         return turn, jsonify(body)
     if status == "not_current":
         return turn, (jsonify({
-            "error": "Táto otázka teraz nie je na rade.",
+            "error": L("Táto otázka teraz nie je na rade.", "This question is not up next."),
             "expected_question_id": turn.expected_question_id,
         }), 409)
     return turn, None
@@ -165,7 +166,7 @@ def evaluate_answer():
     except (TypeError, ValueError):
         return jsonify({"error": "Missing question ID"}), 400
     if test_type not in ("predtest", "main"):
-        return jsonify({"error": "Neplatný typ testu"}), 400
+        return jsonify({"error": L("Neplatný typ testu", "Invalid test type")}), 400
     if test_type == "main":
         blocked = _tests_disabled()
         if blocked:
@@ -173,7 +174,7 @@ def evaluate_answer():
 
     question = get_question(question_id)
     if question is None:
-        return jsonify({"error": "Otázka neexistuje"}), 404
+        return jsonify({"error": L("Otázka neexistuje", "The question does not exist")}), 404
     category, solution_code = question.category, question.output
 
     _, error = _check_turn(student_id, test_type, question_id)
@@ -187,7 +188,7 @@ def evaluate_answer():
     if not code.strip() or (code.strip() == starter_code and not nothing_to_complete):
         return jsonify({
             "correct": False, "counted": False,
-            "message": "Nezadal si žiadny kód. Skús niečo napísať a odoslať odpoveď."
+            "message": L("Nezadal si žiadny kód. Skús niečo napísať a odoslať odpoveď.", "You did not enter any code. Write something and submit your answer.")
         })
 
     # Kontrola originality: podozrivé písanie -> študent najprv potvrdí, čia je to práca
@@ -218,7 +219,7 @@ def evaluate_answer():
                       integrity=(verdict, integrity_record))
         return jsonify({
             "correct": False, "final": True, "counted": True, "student_output": student_out,
-            "message": f"Interná chyba v hodnotení otázky: {expected_error}",
+            "message": L("Interná chyba v hodnotení otázky", "Internal error while grading the question") + f": {expected_error}",
         })
 
     correct = compare_outputs(student_out, expected_out)
@@ -233,7 +234,7 @@ def evaluate_answer():
         db.session.commit()
         return jsonify({
             "correct": False, "counted": True,
-            "message": "Výstup nie je správny. Skús to ešte raz opraviť!",
+            "message": L("Výstup nie je správny. Skús to ešte raz opraviť!", "The output is not correct. Try to fix it once more!"),
             "student_output": student_out,
         })
 
@@ -362,7 +363,7 @@ FEEDBACK_HOURLY_LIMIT = 10          # ochrana pred zahltením
 
 def _questionnaire_closed_response():
     return jsonify({
-        "error": "Dotazník momentálne nie je zverejnený.",
+        "error": L("Dotazník momentálne nie je zverejnený.", "The questionnaire is not published at the moment."),
         "error_key": "fb.notPublished",
         "published": False,
     }), 403
@@ -413,7 +414,7 @@ def feedback():
     student_id = current_user.id
     answers = (request.get_json(silent=True) or {}).get("answers") or {}
     if not isinstance(answers, dict):
-        return jsonify({"error": "Neplatné odpovede."}), 400
+        return jsonify({"error": L("Neplatné odpovede.", "Invalid answers.")}), 400
 
     # ukladajú sa len odpovede na existujúce aktívne otázky (klient nevie vkladať cudzie kľúče)
     valid_keys = {q.qkey for q in FeedbackQuestion.query.filter_by(active=True)}
@@ -430,7 +431,7 @@ def feedback():
             db.session.add(FeedbackResponse(student_id=student_id, qkey=qkey, value=value))
     db.session.commit()
 
-    msg = "Odpovede boli aktualizované. Ďakujeme!" if updated else "Ďakujeme za vyplnenie dotazníka!"
+    msg = L("Odpovede boli aktualizované. Ďakujeme!", "Your answers were updated. Thank you!") if updated else L("Ďakujeme za vyplnenie dotazníka!", "Thank you for filling in the questionnaire!")
     return jsonify({"message": msg, "updated": updated})
 
 
@@ -465,11 +466,11 @@ def send_feedback_message():
     if rating is not None:
         # bool je podtrieda int, ale True/False nie je platné hodnotenie
         if isinstance(rating, bool) or not isinstance(rating, int) or not 1 <= rating <= 5:
-            return jsonify({"error": "Hodnotenie musí byť 1 až 5.", "error_key": "ff.badRating"}), 400
+            return jsonify({"error": L("Hodnotenie musí byť 1 až 5.", "The rating must be 1 to 5."), "error_key": "ff.badRating"}), 400
     if len(message) < FEEDBACK_MESSAGE_MIN:
-        return jsonify({"error": "Napíš aspoň pár slov.", "error_key": "ff.tooShort"}), 400
+        return jsonify({"error": L("Napíš aspoň pár slov.", "Write at least a few words."), "error_key": "ff.tooShort"}), 400
     if len(message) > FEEDBACK_MESSAGE_MAX:
-        return jsonify({"error": f"Správa môže mať najviac {FEEDBACK_MESSAGE_MAX} znakov.",
+        return jsonify({"error": L(f"Správa môže mať najviac {FEEDBACK_MESSAGE_MAX} znakov.", f"The message can have at most {FEEDBACK_MESSAGE_MAX} characters."),
                         "error_key": "ff.tooLong"}), 400
 
     since = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -477,14 +478,14 @@ def send_feedback_message():
         FeedbackMessage.student_id == current_user.id, FeedbackMessage.created_at >= since
     ).count()
     if recent >= FEEDBACK_HOURLY_LIMIT:
-        return jsonify({"error": "Príliš veľa správ za hodinu. Skús to neskôr.",
+        return jsonify({"error": L("Príliš veľa správ za hodinu. Skús to neskôr.", "Too many messages in an hour. Try again later."),
                         "error_key": "ff.rateLimited"}), 429
 
     entry = FeedbackMessage(student_id=current_user.id, category=category, rating=rating, message=message)
     db.session.add(entry)
     db.session.commit()
     _notify_feedback_by_email(entry, current_user)
-    return jsonify({"message": "Ďakujeme za spätnú väzbu!"}), 201
+    return jsonify({"message": L("Ďakujeme za spätnú väzbu!", "Thank you for your feedback!")}), 201
 
 
 # ------------------------------------------------------------

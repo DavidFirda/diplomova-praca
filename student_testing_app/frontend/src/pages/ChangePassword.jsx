@@ -3,11 +3,12 @@ import AppShell from "../components/AppShell";
 import Link from "../components/Link";
 import { tr, useI18n } from "../lib/i18n";
 import { useTitle } from "../lib/hooks";
+import { apiText } from "../lib/apiText";
 import { go } from "../lib/nav";
 
 export default function ChangePassword() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Zmena hesla");
+  useTitle("title.changePassword");
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
@@ -30,13 +31,13 @@ export default function ChangePassword() {
       });
       const data = await response.json();
       if (response.ok) {
-        setInfo(data.message + " " + tr("change.redirect", "Presmerúvam na dashboard…"));
+        setInfo(apiText(data, "message") + " " + tr("change.redirect", "Presmerúvam na dashboard…"));
         setForm({ current: "", next: "", confirm: "" });
         setTimeout(() => go("/dashboard"), 1500);
       } else if (response.status === 401) {
-        setError("Nie si prihlásený, alebo je aktuálne heslo nesprávne. Prihlás sa prosím znova.");
+        setError(tr("change.unauthorized", "Nie si prihlásený, alebo je aktuálne heslo nesprávne. Prihlás sa prosím znova."));
       } else {
-        setError(data.error || "Neznáma chyba.");
+        setError(apiText(data, "error") || tr("msg.unknownError", "Neznáma chyba."));
       }
     } catch (err) {
       setError(tr("msg.serverError", "Chyba pripojenia k serveru."));

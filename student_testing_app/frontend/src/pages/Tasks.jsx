@@ -45,7 +45,7 @@ const pct = (x) => (x == null ? "" : `${Math.round(x * 100)} %`);
 export default function Tasks() {
   const { t: tk, tr, lang, questionText, category } = useI18n();
   const t = tr;
-  useTitle("AdaptPy – Úlohy");
+  useTitle("title.tasks");
   useAccessCheck();
   const editorRef = useRef(null);
   const guardRef = useRef(null);

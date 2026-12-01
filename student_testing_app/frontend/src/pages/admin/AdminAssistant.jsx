@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/AppShell";
 import { toHtml } from "../../lib/aiChat";
-import { useI18n } from "../../lib/i18n";
+import { locale, tr, useI18n } from "../../lib/i18n";
 import { useTitle } from "../../lib/hooks";
 import { go } from "../../lib/nav";
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString("sk-SK", { dateStyle: "short", timeStyle: "short" }) : "–");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(locale(), { dateStyle: "short", timeStyle: "short" }) : "–");
 const ms = (v) => (v == null ? "–" : (v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`));
-const MODE = { dashboard: "Dashboard", exercise: "Cvičenie", task: "Úloha" };
+const modeLabel = (mode) => ({ dashboard: "Dashboard", exercise: tr("aiA.modeExercise", "Cvičenie"), task: tr("aiA.modeTask", "Úloha") }[mode] || mode);
 
 async function api(path, opts) {
   const r = await fetch(`/api/admin/assistant${path}`, { credentials: "include", ...(opts || {}) });
@@ -177,7 +177,7 @@ function ConversationDetail({ id, onDeleted }) {
   const c = d.conversation;
   return (
     <div className="ai-admin-card" ref={ref}>
-      <h3>{c.student_name} ({c.student_login}) · {MODE[c.mode] || c.mode} · {c.context}</h3>
+      <h3>{c.student_name} ({c.student_login}) · {modeLabel(c.mode)} · {c.context}</h3>
       <div className="ai-filters">
         <span className="ai-muted">{tr("aiA.started", "Začiatok")}: {when(c.created_at)} · {tr("aiA.last", "Posledná aktivita")}: {when(c.updated_at)}</span>
         <button type="button" className="btn--secondary" id="conv-export" onClick={() => {
@@ -237,7 +237,7 @@ function Conversations({ filters, setFilters, onClear, refreshKey }) {
             {list.conversations.map((c) => (
               <tr className="is-clickable" data-id={c.id} key={c.id} onClick={() => setOpenId(c.id)}>
                 <td><strong>{c.student_name}</strong><br /><span className="ai-muted">{c.student_login}</span></td>
-                <td><span className="ai-badge ai-badge--info">{MODE[c.mode] || c.mode}</span><br /><span className="ai-muted">{c.context}</span></td>
+                <td><span className="ai-badge ai-badge--info">{modeLabel(c.mode)}</span><br /><span className="ai-muted">{c.context}</span></td>
                 <td>{c.questions}</td><td>{c.hints || "–"}</td>
                 <td>{c.guard_hits ? <span className="ai-badge ai-badge--warn">{c.guard_hits}</span> : "–"}</td>
                 <td>{c.inserts || "–"}</td><td>{when(c.updated_at)}</td>
@@ -395,7 +395,7 @@ function Settings() {
 
 export default function AdminAssistant() {
   const { t } = useI18n();
-  useTitle("AdaptPy – AI asistent (správa)");
+  useTitle("title.adminAssistant");
   const [filters, setFilters] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return { student_id: params.get("student_id") || "", mode: params.get("mode") || "", q: "", days: "", guard: "" };

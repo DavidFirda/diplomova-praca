@@ -61,7 +61,7 @@ function Row({ ex, idx }) {
 
 export default function Exercises() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Cvičenia");
+  useTitle("title.exercises");
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(false);
 

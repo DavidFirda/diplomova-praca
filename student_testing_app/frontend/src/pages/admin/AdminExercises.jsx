@@ -250,7 +250,7 @@ function EditModal({ ex, onClose, onSave }) {
 
 export default function AdminExercises() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Správa cvičení");
+  useTitle("title.adminExercises");
   const [items, setItems] = useState(null);
   const [listError, setListError] = useState(null);
   const [upload, setUpload] = useState({ title_sk: "", title_en: "", order_index: "", description_sk: "", run_timeout: "" });

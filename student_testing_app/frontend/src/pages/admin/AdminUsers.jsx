@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import AppShell from "../../components/AppShell";
 import Link from "../../components/Link";
-import { useI18n } from "../../lib/i18n";
+import { locale, useI18n } from "../../lib/i18n";
 import { useAdminGuard, useTitle } from "../../lib/hooks";
 
 const fmt = (iso) => {
   if (!iso) return "–";
   const d = new Date(iso + (iso.endsWith("Z") ? "" : "Z"));
-  return isNaN(d) ? "–" : d.toLocaleDateString();
+  return isNaN(d) ? "–" : d.toLocaleDateString(locale());
 };
 
 async function copy(text) {
@@ -210,17 +210,17 @@ function Invites({ isAdmin }) {
         <div className="admin-modal__panel">
           <div className="admin-modal__header">
             <h2>{t("inv.add")}</h2>
-            <button type="button" className="icon-btn" id="inv-close" aria-label="Zavrieť" onClick={closeAdd}>✕</button>
+            <button type="button" className="icon-btn" id="inv-close" aria-label={tr("common.close", "Zavrieť")} onClick={closeAdd}>✕</button>
           </div>
           <div className="admin-modal__body inv-form">
             <label htmlFor="inv-emails">{t("inv.emails")}</label>
-            <textarea id="inv-emails" spellCheck="false" placeholder={"jan.novak@student.sk\neva@student.sk, Eva, Malá"} ref={emailsRef}
+            <textarea id="inv-emails" spellCheck="false" placeholder={tr("inv.emailsPh", "jan.novak@student.sk\neva@student.sk, Eva, Malá")} ref={emailsRef}
               value={emails} onChange={(e) => setEmails(e.target.value)}></textarea>
             <div className="inv-note">{t("inv.csvHint")}</div>
             <div className="inv-row">
               <div>
                 <label htmlFor="inv-group">{t("inv.group")}</label>
-                <input type="text" id="inv-group" placeholder="napr. Cvičenie A" value={group} onChange={(e) => setGroup(e.target.value)} />
+                <input type="text" id="inv-group" placeholder={tr("inv.groupPh", "napr. Cvičenie A")} value={group} onChange={(e) => setGroup(e.target.value)} />
               </div>
               <div>
                 <label htmlFor="inv-days">{t("inv.days")}</label>
@@ -260,7 +260,7 @@ function Invites({ isAdmin }) {
 
 export default function AdminUsers() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Správa používateľov");
+  useTitle("title.adminUsers");
   const [users, setUsers] = useState(null);
   const [error, setError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);

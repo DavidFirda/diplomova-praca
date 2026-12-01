@@ -20,6 +20,7 @@ from services.settings import (
     questionnaire_published, sections_state, set_questionnaire_published, set_tests_enabled,
 )
 from services.test_flow import clear_attempts, clear_main_progress, pretest_state
+from services.i18n import L
 
 admin_api_bp = Blueprint("admin_api", __name__)
 
@@ -81,13 +82,13 @@ def set_user_role(user_id):
     data = request.get_json(silent=True) or {}
     role = (data.get("role") or "").strip().lower()
     if role not in ("user", "admin"):
-        return jsonify({"error": "Neplatná rola."}), 400
+        return jsonify({"error": L("Neplatná rola.", "Invalid role.")}), 400
     student = Student.query.get(user_id)
     if not student:
-        return jsonify({"error": "Používateľ neexistuje."}), 404
+        return jsonify({"error": L("Používateľ neexistuje.", "The user does not exist.")}), 404
     student.role = role
     db.session.commit()
-    return jsonify({"message": "Rola aktualizovaná.", "role": role})
+    return jsonify({"message": L("Rola aktualizovaná.", "Role updated."), "role": role})
 
 
 @admin_api_bp.route("/users/<int:user_id>", methods=["DELETE"])
@@ -95,7 +96,7 @@ def set_user_role(user_id):
 def delete_user(user_id):
     student = Student.query.get(user_id)
     if not student:
-        return jsonify({"error": "Používateľ neexistuje."}), 404
+        return jsonify({"error": L("Používateľ neexistuje.", "The user does not exist.")}), 404
     try:
         # poradie: pokusy musia ísť pred úlohami (cudzí kľúč)
         for model in (TaskAttempt, TaskAssignment, TaskEvent,
@@ -110,8 +111,8 @@ def delete_user(user_id):
         db.session.commit()
     except Exception as e:
         db.session.rollback()        
-        return jsonify({"error": f"Používateľa sa nepodarilo vymazať: {e.__class__.__name__}"}), 500
-    return jsonify({"message": "Používateľ a jeho dáta boli vymazané."})
+        return jsonify({"error": L("Používateľa sa nepodarilo vymazať", "The user could not be deleted") + f": {e.__class__.__name__}"}), 500
+    return jsonify({"message": L("Používateľ a jeho dáta boli vymazané.", "The user and their data were deleted.")})
  
 
 
@@ -121,7 +122,7 @@ def delete_user(user_id):
 def user_tests(user_id):
     student = Student.query.get(user_id)
     if not student:
-        return jsonify({"error": "Používateľ neexistuje."}), 404
+        return jsonify({"error": L("Používateľ neexistuje.", "The user does not exist.")}), 404
 
     answers = StudentAnswer.query.filter_by(student_id=user_id).order_by(StudentAnswer.id).all()
     questions = {q.id: q for q in Question.query.filter(
@@ -138,7 +139,9 @@ def user_tests(user_id):
             "test_type": a.test_type,
             "test_session": a.test_session,
             # zadanie a správne riešenie (admin ich vidí pri odpovedi)
-            "instruction": ((q.instruction_sk or q.instruction) if q else ""),
+            # pôvodné (EN) aj slovenské zadanie - frontend zobrazí podľa jazyka
+            "instruction": (q.instruction if q else ""),
+            "instruction_sk": (q.instruction_sk if q else None),
             "input_data": q.input_data if q else "",
             "solution_code": q.output if q else "",
             "integrity": integrity_check.admin_view(a.integrity_json, a.integrity_flag, a.flag_dismissed),
@@ -184,13 +187,13 @@ def user_tests(user_id):
 def update_answer(answer_id):
     a = StudentAnswer.query.get(answer_id)
     if not a:
-        return jsonify({"error": "Odpoveď neexistuje."}), 404
+        return jsonify({"error": L("Odpoveď neexistuje.", "The answer does not exist.")}), 404
     data = request.get_json(silent=True) or {}
     if "flag_dismissed" in data:        # zrušenie / obnovenie red flagu (kontrola originality)
         if not isinstance(data["flag_dismissed"], bool):
-            return jsonify({"error": "Pole 'flag_dismissed' musí byť true/false."}), 400
+            return jsonify({"error": L("Pole 'flag_dismissed' musí byť true/false.", "Field 'flag_dismissed' must be true/false.")}), 400
         if not a.integrity_flag:
-            return jsonify({"error": "Odpoveď nemá red flag."}), 400
+            return jsonify({"error": L("Odpoveď nemá red flag.", "The answer has no red flag.")}), 400
         a.flag_dismissed = data["flag_dismissed"]
         a.integrity_json = integrity_check.set_dismissed(a.integrity_json, a.flag_dismissed, current_user.id)
     if "answer_code" in data:
@@ -200,7 +203,7 @@ def update_answer(answer_id):
     if "category" in data and data["category"]:
         a.category = data["category"]
     db.session.commit()
-    return jsonify({"message": "Odpoveď aktualizovaná."})
+    return jsonify({"message": L("Odpoveď aktualizovaná.", "Answer updated.")})
 
 
 @admin_api_bp.route("/answers/<int:answer_id>", methods=["DELETE"])
@@ -208,10 +211,10 @@ def update_answer(answer_id):
 def delete_answer(answer_id):
     a = StudentAnswer.query.get(answer_id)
     if not a:
-        return jsonify({"error": "Odpoveď neexistuje."}), 404
+        return jsonify({"error": L("Odpoveď neexistuje.", "The answer does not exist.")}), 404
     db.session.delete(a)
     db.session.commit()
-    return jsonify({"message": "Odpoveď vymazaná."})
+    return jsonify({"message": L("Odpoveď vymazaná.", "Answer deleted.")})
 
 
 # ---------- Vymazať celý predtest používateľa ----------
@@ -222,7 +225,7 @@ def delete_pretest(user_id):
     TestSummary.query.filter_by(student_id=user_id, test_type="predtest").delete()
     clear_attempts(user_id, "predtest")
     db.session.commit()
-    return jsonify({"message": "Predtest vymazaný."})
+    return jsonify({"message": L("Predtest vymazaný.", "Pre-test deleted.")})
 
 
 # ---------- Vymazať konkrétny hlavný test (session) ----------
@@ -234,7 +237,7 @@ def delete_main_test(user_id, test_session):
     clear_attempts(user_id, "main", test_session)
     clear_main_progress(user_id, test_session)
     db.session.commit()
-    return jsonify({"message": "Test vymazaný."})
+    return jsonify({"message": L("Test vymazaný.", "Test deleted.")})
 
 
 # ============================================================
@@ -274,9 +277,9 @@ def create_feedback_question():
     label_en = (data.get("label_en") or "").strip()
     qtype = (data.get("qtype") or "select").strip()
     if not qkey or not label_sk or not label_en:
-        return jsonify({"error": "Vyplň kľúč a text otázky (SK aj EN)."}), 400
+        return jsonify({"error": L("Vyplň kľúč a text otázky (SK aj EN).", "Fill in the key and the question text (SK and EN).")}), 400
     if FeedbackQuestion.query.filter_by(qkey=qkey).first():
-        return jsonify({"error": "Otázka s týmto kľúčom už existuje."}), 409
+        return jsonify({"error": L("Otázka s týmto kľúčom už existuje.", "A question with this key already exists.")}), 409
     options = data.get("options") or []
     maxpos = db.session.query(db.func.max(FeedbackQuestion.position)).scalar() or 0
     q = FeedbackQuestion(
@@ -287,7 +290,7 @@ def create_feedback_question():
     )
     db.session.add(q)
     db.session.commit()
-    return jsonify({"message": "Otázka pridaná.", "question": _q_public(q)}), 201
+    return jsonify({"message": L("Otázka pridaná.", "Question added."), "question": _q_public(q)}), 201
 
 
 @admin_api_bp.route("/feedback/questions/<int:qid>", methods=["PATCH"])
@@ -295,7 +298,7 @@ def create_feedback_question():
 def update_feedback_question(qid):
     q = FeedbackQuestion.query.get(qid)
     if not q:
-        return jsonify({"error": "Otázka neexistuje."}), 404
+        return jsonify({"error": L("Otázka neexistuje.", "The question does not exist.")}), 404
     data = request.get_json(silent=True) or {}
     if "label_sk" in data: q.label_sk = data["label_sk"]
     if "label_en" in data: q.label_en = data["label_en"]
@@ -305,7 +308,7 @@ def update_feedback_question(qid):
     if "active" in data: q.active = bool(data["active"])
     if "position" in data: q.position = int(data["position"])
     db.session.commit()
-    return jsonify({"message": "Otázka aktualizovaná.", "question": _q_public(q)})
+    return jsonify({"message": L("Otázka aktualizovaná.", "Question updated."), "question": _q_public(q)})
 
 
 @admin_api_bp.route("/feedback/questions/<int:qid>", methods=["DELETE"])
@@ -313,12 +316,12 @@ def update_feedback_question(qid):
 def delete_feedback_question(qid):
     q = FeedbackQuestion.query.get(qid)
     if not q:
-        return jsonify({"error": "Otázka neexistuje."}), 404
+        return jsonify({"error": L("Otázka neexistuje.", "The question does not exist.")}), 404
     # Zmaž aj odpovede na túto otázku
     FeedbackResponse.query.filter_by(qkey=q.qkey).delete()
     db.session.delete(q)
     db.session.commit()
-    return jsonify({"message": "Otázka a jej odpovede vymazané."})
+    return jsonify({"message": L("Otázka a jej odpovede vymazané.", "The question and its answers were deleted.")})
 
 
 # ============================================================
@@ -335,9 +338,9 @@ def get_questionnaire_state():
 def set_questionnaire_state():
     data = request.get_json(silent=True) or {}
     if not isinstance(data.get("published"), bool):
-        return jsonify({"error": "Pole 'published' musí byť true/false."}), 400
+        return jsonify({"error": L("Pole 'published' musí byť true/false.", "Field 'published' must be true/false.")}), 400
     set_questionnaire_published(data["published"])
-    msg = "Dotazník je zverejnený." if data["published"] else "Dotazník je skrytý."
+    msg = L("Dotazník je zverejnený.", "The questionnaire is published.") if data["published"] else L("Dotazník je skrytý.", "The questionnaire is hidden.")
     return jsonify({"message": msg, "published": data["published"]})
 
 
@@ -356,9 +359,9 @@ def set_sections():
     data = request.get_json(silent=True) or {}
     if "tests" in data:
         if not isinstance(data["tests"], bool):
-            return jsonify({"error": "Pole 'tests' musí byť true/false."}), 400
+            return jsonify({"error": L("Pole 'tests' musí byť true/false.", "Field 'tests' must be true/false.")}), 400
         set_tests_enabled(data["tests"])
-    return jsonify({**sections_state(), "message": "Dostupnosť sekcií uložená."})
+    return jsonify({**sections_state(), "message": L("Dostupnosť sekcií uložená.", "Section availability saved.")})
 
 
 # ============================================================
@@ -386,7 +389,7 @@ def list_feedback_messages():
 def delete_feedback_message(message_id):
     m = db.session.get(FeedbackMessage, message_id)
     if not m:
-        return jsonify({"error": "Správa neexistuje."}), 404
+        return jsonify({"error": L("Správa neexistuje.", "The message does not exist.")}), 404
     db.session.delete(m)
     db.session.commit()
-    return jsonify({"message": "Správa vymazaná."})
+    return jsonify({"message": L("Správa vymazaná.", "Message deleted.")})

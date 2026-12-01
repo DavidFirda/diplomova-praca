@@ -35,6 +35,7 @@ from services.task_log import log_event
 from services.task_text import normalize_lang, tt
 from services.test_flow import get_question, lock_student, question_payload
 from taxonomy import CATEGORIES
+from services.i18n import L
 
 MAX_ATTEMPTS = 5            # po 5 nesprávnych pokusoch je úloha nesprávna a ukáže sa riešenie
 AGENT_AFTER_WRONG = 0       # AI asistent (chat) je dostupný od začiatku úlohy
@@ -348,11 +349,11 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
     lang = normalize_lang(lang)
     code = code or ""
     if len(code) > MAX_CODE_LEN:
-        return 400, {"error": f"Kód je príliš dlhý (max {MAX_CODE_LEN} znakov)."}
+        return 400, {"error": L(f"Kód je príliš dlhý (max {MAX_CODE_LEN} znakov).", f"The code is too long (max {MAX_CODE_LEN} characters).")}
 
     a = db.session.get(TaskAssignment, assignment_id)
     if a is None or a.student_id != student_id:
-        return 404, {"error": "Úloha neexistuje."}
+        return 404, {"error": L("Úloha neexistuje.", "The task does not exist.")}
     if a.status != "open":
         return _finished_response(a, lang)
 
@@ -483,11 +484,11 @@ def agent_chat(student_id, assignment_id, intent=None, message=None, code="", la
     lock_student(student_id)
     a = db.session.get(TaskAssignment, assignment_id)
     if a is None or a.student_id != student_id:
-        return 404, {"error": "Úloha neexistuje."}
+        return 404, {"error": L("Úloha neexistuje.", "The task does not exist.")}
     if a.status != "open":
         return 409, {"error": tt(lang, "agent.closed")}
     if a.wrong_attempts < AGENT_AFTER_WRONG:
-        return 403, {"error": "Agent zatiaľ nie je dostupný.", "agent_available": False}
+        return 403, {"error": L("Agent zatiaľ nie je dostupný.", "The assistant is not available yet."), "agent_available": False}
 
     question = get_question(a.question_id)
     already_opened = a.agent_opened

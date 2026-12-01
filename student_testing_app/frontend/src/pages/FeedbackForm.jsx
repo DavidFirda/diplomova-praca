@@ -17,7 +17,7 @@ const CATEGORIES = [
 
 export default function FeedbackForm() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Spätná väzba");
+  useTitle("title.feedback");
   useAccessCheck();
   const msgRef = useRef(null);
   const [rating, setRating] = useState(null);

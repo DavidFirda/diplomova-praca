@@ -169,7 +169,7 @@ function CategoryRow({ row, index }) {
 
 export default function Stats() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Štatistika");
+  useTitle("title.stats");
   useAccessCheck();
   const [stats, setStats] = useState(null);
   const [loaded, setLoaded] = useState(false);

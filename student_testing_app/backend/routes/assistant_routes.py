@@ -14,6 +14,7 @@ from flask_login import current_user, login_required
 from services.ai import config as ai_config
 from services.ai import service
 from services.task_text import normalize_lang
+from services.i18n import L
 
 assistant_bp = Blueprint("assistant", __name__)
 
@@ -57,16 +58,16 @@ def stream():
 def history():
     mode = request.args.get("mode")
     if mode not in service.MODES:
-        return jsonify({"error": "Neznámy režim."}), 400
+        return jsonify({"error": L("Neznámy režim.", "Unknown mode.")}), 400
     exercise_id, assignment_id = _int_arg("exercise_id"), _int_arg("assignment_id")
     if (mode == "exercise" and exercise_id is None) or (mode == "task" and assignment_id is None):
-        return jsonify({"error": "Chýba ID."}), 400
+        return jsonify({"error": L("Chýba ID.", "Missing ID.")}), 400
     if mode == "task":
         from models import db
         from models_ulohy import TaskAssignment
         a = db.session.get(TaskAssignment, assignment_id)
         if a is None or a.student_id != current_user.id:
-            return jsonify({"error": "Úloha neexistuje."}), 404
+            return jsonify({"error": L("Úloha neexistuje.", "The task does not exist.")}), 404
     messages = service.history(current_user.id, mode, exercise_id, assignment_id,
                                lang=normalize_lang(request.args.get("lang")))
     return jsonify({"messages": messages})

@@ -39,6 +39,7 @@ from services.rate_limiter import rate_limited, retry_after
 from services.task_log import log_event
 from services.task_text import normalize_lang
 from services.test_flow import lock_student
+from services.i18n import L
 
 MODES = ("dashboard", "exercise", "task")
 MAX_MESSAGE = 1500
@@ -255,10 +256,10 @@ def prepare(student, data):
     lang = normalize_lang(data.get("lang"))
     mode = data.get("mode")
     if mode not in MODES:
-        raise RequestError("Neznámy režim asistenta.", 400)
+        raise RequestError(L("Neznámy režim asistenta.", "Unknown assistant mode."), 400)
     action = data.get("action") or "chat"
     if action not in ("chat", "hint") or (action == "hint" and mode != "task"):
-        raise RequestError("Neznáma akcia.", 400)
+        raise RequestError(L("Neznáma akcia.", "Unknown action."), 400)
     if not cfg.enabled:
         raise RequestError(_t(lang, "disabled"), 503, "ai.disabled")
 
@@ -292,7 +293,7 @@ def prepare(student, data):
         try:
             p.exercise_id = int(data.get("exercise_id"))
         except (TypeError, ValueError):
-            raise RequestError("Chýba ID cvičenia.", 400)
+            raise RequestError(L("Chýba ID cvičenia.", "Missing exercise ID."), 400)
         cell_index = data.get("cell_index")
         cell_index = cell_index if isinstance(cell_index, int) else None
         try:
@@ -314,7 +315,7 @@ def prepare(student, data):
         try:
             p.assignment_id = int(data.get("assignment_id"))
         except (TypeError, ValueError):
-            raise RequestError("Chýba ID úlohy.", 400)
+            raise RequestError(L("Chýba ID úlohy.", "Missing task ID."), 400)
         code = (data.get("code") or "")[:20000]
         lock_student(student.id)
         try:
@@ -537,15 +538,15 @@ def log_insert(student, data):
     try:
         message_id = int(data.get("message_id"))
     except (TypeError, ValueError):
-        raise RequestError("Chýba ID správy.", 400)
+        raise RequestError(L("Chýba ID správy.", "Missing message ID."), 400)
     msg = db.session.get(AssistantMessage, message_id)
     conv = db.session.get(AssistantConversation, msg.conversation_id) if msg else None
     if msg is None or conv is None or conv.student_id != student.id or msg.role != "assistant":
-        raise RequestError("Správa neexistuje.", 404)
+        raise RequestError(L("Správa neexistuje.", "The message does not exist."), 404)
     code = (data.get("code") or "")[:20000]
     # vložiť sa smie len kód, ktorý v (skontrolovanej) odpovedi naozaj bol
     if guard_mod.norm_line(code) not in guard_mod.norm_line(msg.text):
-        raise RequestError("Kód sa nezhoduje s odpoveďou asistenta.", 400)
+        raise RequestError(L("Kód sa nezhoduje s odpoveďou asistenta.", "The code does not match the assistant's answer."), 400)
     target = str(data.get("target") or "")[:40]
     how = "append" if data.get("how") == "append" else "replace"
     event = AssistantMessage(conversation_id=conv.id, role="event", kind="insert", text=code,

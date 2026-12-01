@@ -27,6 +27,7 @@ from routes.auth_routes import (
 )
 from services.mail_utils import send_email
 from services.rate_limiter import rate_limited as _rate_limited, retry_after as _retry_after
+from services.i18n import L
 
 invite_public_bp = Blueprint("invite_public", __name__)
 invite_admin_bp = Blueprint("invite_admin", __name__)
@@ -158,9 +159,9 @@ def create_invites():
     body = request.get_json(silent=True) or {}
     entries = parse_entries(body.get("emails"))
     if not entries:
-        return jsonify({"error": "Zadaj aspoň jeden e-mail."}), 400
+        return jsonify({"error": L("Zadaj aspoň jeden e-mail.", "Enter at least one e-mail.")}), 400
     if len(entries) > MAX_BULK:
-        return jsonify({"error": f"Naraz je možné pozvať najviac {MAX_BULK} ľudí."}), 400
+        return jsonify({"error": L(f"Naraz je možné pozvať najviac {MAX_BULK} ľudí.", f"You can invite at most {MAX_BULK} people at once.")}), 400
 
     try:
         ttl = int(body.get("expires_days") or DEFAULT_TTL_DAYS)
@@ -216,9 +217,9 @@ def create_invites():
 def resend_invite(inv_id):
     inv = Invitation.query.get(inv_id)
     if not inv:
-        return jsonify({"error": "Pozvánka neexistuje."}), 404
+        return jsonify({"error": L("Pozvánka neexistuje.", "The invitation does not exist.")}), 404
     if inv.used_at:
-        return jsonify({"error": "Používateľ sa už zaregistroval."}), 409
+        return jsonify({"error": L("Používateľ sa už zaregistroval.", "The user has already registered.")}), 409
     body = request.get_json(silent=True) or {}
     try:
         ttl = int(body.get("expires_days") or DEFAULT_TTL_DAYS)
@@ -239,7 +240,7 @@ def resend_invite(inv_id):
 def delete_invite(inv_id):
     inv = Invitation.query.get(inv_id)
     if not inv:
-        return jsonify({"error": "Pozvánka neexistuje."}), 404
+        return jsonify({"error": L("Pozvánka neexistuje.", "The invitation does not exist.")}), 404
     db.session.delete(inv)       # už vytvorený účet zostáva
     db.session.commit()
     return jsonify({"ok": True})
@@ -289,7 +290,7 @@ def register_with_invite():
     key = f"invreg:{_client_ip()}"
     if _rate_limited(key, max_attempts=10, window_seconds=300):
         return jsonify({
-            "error": "Príliš veľa pokusov. Skús to znova o pár minút.",
+            "error": L("Príliš veľa pokusov. Skús to znova o pár minút.", "Too many attempts. Try again in a few minutes."),
             "error_key": "auth.tooManyLogin",
             "retry_after": _retry_after(key, window_seconds=300),
         }), 429
@@ -304,30 +305,30 @@ def register_with_invite():
     reason = _reason(inv)
     if reason:
         msgs = {
-            "invalid": ("Pozvánka je neplatná.", "invite.invalid"),
-            "used": ("Táto pozvánka už bola použitá.", "invite.used"),
-            "expired": ("Platnosť pozvánky vypršala. Požiadaj administrátora o novú.", "invite.expired"),
+            "invalid": (L("Pozvánka je neplatná.", "The invitation is invalid."), "invite.invalid"),
+            "used": (L("Táto pozvánka už bola použitá.", "This invitation has already been used."), "invite.used"),
+            "expired": (L("Platnosť pozvánky vypršala. Požiadaj administrátora o novú.", "The invitation has expired. Ask an administrator for a new one."), "invite.expired"),
         }
         m, k = msgs[reason]
         return jsonify({"error": m, "error_key": k}), 400
 
     if not name or not surname or not login or not password:
-        return jsonify({"error": "Vyplň prosím všetky polia.", "error_key": "auth.fillAllFields"}), 400
+        return jsonify({"error": L("Vyplň prosím všetky polia.", "Please fill in all fields."), "error_key": "auth.fillAllFields"}), 400
     if not LOGIN_RE.match(login):
-        return jsonify({"error": "Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "error_key": "auth.invalidLogin"}), 400
+        return jsonify({"error": L("Login smie obsahovať len písmená, číslice, '.', '_', '-' (3-50 znakov).", "The username may contain only letters, digits, '.', '_', '-' (3-50 characters)."), "error_key": "auth.invalidLogin"}), 400
     pw_error = _validate_password_strength(password)
     if pw_error:
         return jsonify({"error": pw_error}), 400
     if Student.query.filter_by(login=login).first():
-        return jsonify({"error": "Tento login je už obsadený.", "error_key": "auth.loginTaken"}), 409
+        return jsonify({"error": L("Tento login je už obsadený.", "This username is already taken."), "error_key": "auth.loginTaken"}), 409
     if Student.query.filter_by(email=inv.email).first():
-        return jsonify({"error": "Tento email je už zaregistrovaný.", "error_key": "auth.emailTaken"}), 409
+        return jsonify({"error": L("Tento email je už zaregistrovaný.", "This email is already registered."), "error_key": "auth.emailTaken"}), 409
 
     # zámok riadku pozvánky -> dve súbežné registrácie s rovnakým odkazom neprejdú obe
     locked = Invitation.query.filter_by(id=inv.id).with_for_update().first()
     if locked.used_at:
         db.session.rollback()
-        return jsonify({"error": "Táto pozvánka už bola použitá.", "error_key": "invite.used"}), 400
+        return jsonify({"error": L("Táto pozvánka už bola použitá.", "This invitation has already been used."), "error_key": "invite.used"}), 400
 
     student = Student(name=name, surname=surname, login=login, email=inv.email)   # e-mail je vždy z pozvánky
     student.set_password(password)
@@ -338,5 +339,5 @@ def register_with_invite():
     db.session.commit()
 
     session.clear()   # po registrácii sa neprihlasuje automaticky
-    return jsonify({"message": "Registrácia úspešná!", "error_key": "auth.registerSuccess",
+    return jsonify({"message": L("Registrácia úspešná!", "Registration successful!"), "error_key": "auth.registerSuccess",
                     "student": _student_public(student)}), 201

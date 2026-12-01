@@ -67,7 +67,7 @@ function shellFromDashboard(dash) {
 }
 
 export default function Sidebar({ active, open, setOpen }) {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [data, setData] = useState(getCachedShell());
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export default function Sidebar({ active, open, setOpen }) {
     <Link key={item.key} className={`sidebar__link ${item.key === active ? "active" : ""}`} href={item.href} aria-current={item.key === active ? "page" : undefined}>
       <span className="ic">{ICONS[item.key]}</span>
       <span>{t(item.i18n)}</span>
-      {sectionOff(item) && <span className="sidebar__tag" title="Skryté pre študentov">{t("sb.hiddenTag")}</span>}
+      {sectionOff(item) && <span className="sidebar__tag" title={tr("sb.hiddenTitle", "Skryté pre študentov")}>{t("sb.hiddenTag")}</span>}
     </Link>
   );
 
@@ -137,7 +137,7 @@ export default function Sidebar({ active, open, setOpen }) {
   return (
     <div id="sidebar-mount" data-active={active}>
       <div className={"sidebar-backdrop" + (open ? " show" : "")} id="sidebar-backdrop" onClick={() => setOpen(false)}></div>
-      <aside className={"sidebar" + (open ? " open" : "")} id="sidebar" aria-label="Menu">
+      <aside className={"sidebar" + (open ? " open" : "")} id="sidebar" aria-label={t("sb.menu")}>
         <Link className="sidebar__brand" href="/">
           <img src="/assets/logo.svg" alt="" />
           <span>Adapt<span className="accent-py">Py</span></span>
@@ -173,7 +173,7 @@ export default function Sidebar({ active, open, setOpen }) {
           {profile}
         </div>
       </aside>
-      <nav className="tabbar" aria-label="Hlavné sekcie">
+      <nav className="tabbar" aria-label={tr("sb.mainSections", "Hlavné sekcie")}>
         {tabItems.map((item) => (
           <Link key={item.key} className={`tabbar__item ${item.key === active ? "active" : ""}`} href={item.href} aria-current={item.key === active ? "page" : undefined}>
             {ICONS[item.key]}

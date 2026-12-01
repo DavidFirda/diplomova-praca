@@ -29,7 +29,7 @@ function it(key) {
 
 export default function Register() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Registrácia");
+  useTitle("title.register");
   const [params] = useSearchParams();
   const [token] = useState(() => {
     const value = (params.get("invite") || "").trim();
@@ -127,7 +127,7 @@ export default function Register() {
       if (response.ok && data.student) {
         if (buddies.current) buddies.current.cheer();
         setTimeout(() => {
-          alert("Registrácia úspešná! Teraz sa môžeš prihlásiť.");
+          alert(it("invite.done"));
           go("/login");
         }, 750);
       } else {
@@ -163,13 +163,13 @@ export default function Register() {
             )}
             <form id="register-form" onSubmit={submit} style={locked ? { display: "none" } : undefined}>
               <label htmlFor="name">{t("register.name")}</label>
-              <input type="text" id="name" autoComplete="given-name" placeholder="Tvoje meno" required value={form.name} onChange={set("name")} />
+              <input type="text" id="name" autoComplete="given-name" placeholder={tr("ph.name", "Tvoje meno")} required value={form.name} onChange={set("name")} />
               <label htmlFor="surname">{t("register.surname")}</label>
-              <input type="text" id="surname" autoComplete="family-name" placeholder="Tvoje priezvisko" required value={form.surname} onChange={set("surname")} />
+              <input type="text" id="surname" autoComplete="family-name" placeholder={tr("ph.surname", "Tvoje priezvisko")} required value={form.surname} onChange={set("surname")} />
               <label htmlFor="login">{t("register.login")}</label>
-              <input type="text" id="login" autoComplete="username" placeholder="prihlasovacie meno" required value={form.login} onChange={set("login")} />
+              <input type="text" id="login" autoComplete="username" placeholder={tr("ph.login", "prihlasovacie meno")} required value={form.login} onChange={set("login")} />
               <label htmlFor="email">{t("register.email")}</label>
-              <input type="email" id="email" autoComplete="email" placeholder="meno@email.sk" required value={form.email} onChange={set("email")}
+              <input type="email" id="email" autoComplete="email" placeholder={tr("ph.email", "meno@email.sk")} required value={form.email} onChange={set("email")}
                 readOnly={emailLocked} style={emailLocked ? { opacity: ".75" } : undefined} />
               <label htmlFor="password">{t("register.password")}</label>
               <PwField id="password" buddiesRef={buddies} inputProps={{

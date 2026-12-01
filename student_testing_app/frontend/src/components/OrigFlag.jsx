@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useI18n } from "../lib/i18n";
+import { locale, useI18n } from "../lib/i18n";
 
 const REASON_FB = {
   no_corrections: "kód bol napísaný súvisle, bez jedinej opravy či zmazania",
@@ -12,7 +12,7 @@ const REASON_FB = {
 function when(iso) {
   if (!iso) return "";
   const d = new Date(iso);
-  return isNaN(d) ? iso : d.toLocaleString();
+  return isNaN(d) ? iso : d.toLocaleString(locale());
 }
 
 export function OrigChip({ count }) {
@@ -62,8 +62,8 @@ export default function OrigFlag({ integrity, id, onPatch, after }) {
             .replace("{typed}", m.typed_chars ?? "–")
             .replace("{corr}", m.corrections ?? "–")
             .replace("{paste}", m.paste_blocked ?? "–")}
-          {m.cpm ? ` · ${m.cpm} zn./min` : ""}
-          {m.assistant_chars ? ` · ${tr("orig.fromAssistant", "vložené z AI asistenta")}: ${m.assistant_chars} zn.` : ""}
+          {m.cpm ? ` · ${m.cpm} ${tr("orig.cpm", "zn./min")}` : ""}
+          {m.assistant_chars ? ` · ${tr("orig.fromAssistant", "vložené z AI asistenta")}: ${m.assistant_chars} ${tr("orig.chars", "zn.")}` : ""}
         </div>
       )}
       {g.dismissed && (

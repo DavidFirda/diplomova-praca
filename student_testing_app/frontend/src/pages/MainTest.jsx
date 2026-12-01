@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import AppShell from "../components/AppShell";
 import TestCard from "./TestCard";
-import { useI18n } from "../lib/i18n";
+import { tr, useI18n } from "../lib/i18n";
 import { useAccessCheck, useTitle } from "../lib/hooks";
 import { attach, submit as originalitySubmit } from "../lib/originality";
 import { go } from "../lib/nav";
+import { apiText } from "../lib/apiText";
 
 const EDITOR_OPTIONS = {
   mode: "python", theme: "default", lineNumbers: true, indentUnit: 4, tabSize: 4, lineWrapping: true,
@@ -12,7 +13,7 @@ const EDITOR_OPTIONS = {
 
 export default function MainTest() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Hlavný test");
+  useTitle("title.mainTest");
   useAccessCheck();
   const editorRef = useRef(null);
   const guardRef = useRef(null);
@@ -47,11 +48,11 @@ export default function MainTest() {
     });
     if (response.status === 401) { go("/login"); return; }
     if (response.status === 403) { go("/predtest"); return; }
-    if (!response.ok) { alert("Nepodarilo sa načítať otázku."); return; }
+    if (!response.ok) { alert(tr("test.loadQuestionError", "Nepodarilo sa načítať otázku.")); return; }
     const q = await response.json();
     if (q.test_session) localStorage.setItem("main_test_session", q.test_session);
     if (q.finished) {
-      alert("Hlavný test hotový!");
+      alert(tr("test.mainDone", "Hlavný test hotový!"));
       go("/analyza");
       return;
     }
@@ -66,7 +67,7 @@ export default function MainTest() {
         const dash = await r.json();
         if (dash.sections && dash.sections.tests === false && !dash.is_admin) { go("/dashboard"); return; }
         if (!dash.pretest || !dash.pretest.done) {
-          alert("Najprv musíš dokončiť predtest.");
+          alert(t("test.pretestRequired"));
           go("/predtest");
           return;
         }
@@ -107,7 +108,7 @@ export default function MainTest() {
     if (data.correct) kind = "correct";
     else if (data.message && !data.student_output) kind = "info";
     else kind = "wrong";
-    setResult({ text: data.message || (data.correct ? "Správne!" : "Nesprávne!"), kind });
+    setResult({ text: apiText(data, "message") || (data.correct ? tr("test.correct", "Správne!") : tr("test.wrong", "Nesprávne!")), kind });
     const isFinal = data.correct || data.final || (!data.message && data.correct === false);
     if (data.show_solution) setSolution(data.solution_code || "");
     if (isFinal) {

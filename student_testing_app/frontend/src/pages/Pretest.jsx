@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import AppShell from "../components/AppShell";
 import TestCard from "./TestCard";
-import { useI18n } from "../lib/i18n";
+import { tr, useI18n } from "../lib/i18n";
 import { useAccessCheck, useTitle } from "../lib/hooks";
 import { attach, submit as originalitySubmit } from "../lib/originality";
 import { go } from "../lib/nav";
+import { apiText } from "../lib/apiText";
 
 const EDITOR_OPTIONS = {
   mode: "python", theme: "default", lineNumbers: true, indentUnit: 4, tabSize: 4, lineWrapping: true, viewportMargin: 10,
@@ -12,7 +13,7 @@ const EDITOR_OPTIONS = {
 
 export default function Pretest() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Predtest");
+  useTitle("title.pretest");
   useAccessCheck();
   const editorRef = useRef(null);
   const guardRef = useRef(null);
@@ -51,7 +52,7 @@ export default function Pretest() {
   async function loadState() {
     const res = await fetch("/api/pretest/state", { credentials: "include" });
     if (res.status === 401) { go("/login"); return; }
-    if (!res.ok) { alert("Nepodarilo sa načítať test."); return; }
+    if (!res.ok) { alert(tr("test.loadTestError", "Nepodarilo sa načítať test.")); return; }
     const state = await res.json();
     if (state.done || !state.question) { goToDashboard(); return; }
     resetQuestionUi();
@@ -87,7 +88,7 @@ export default function Pretest() {
     if (data.correct) kind = "correct";
     else if (data.message && !data.student_output) kind = "info";
     else kind = "wrong";
-    setResult({ text: data.message || (data.correct ? "Správne!" : "Nesprávne!"), kind });
+    setResult({ text: apiText(data, "message") || (data.correct ? tr("test.correct", "Správne!") : tr("test.wrong", "Nesprávne!")), kind });
     const isFinal = data.correct || data.final || (!data.message && data.correct === false);
     if (data.show_solution && data.solution_code) {
       setSolution(data.solution_code);

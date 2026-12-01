@@ -11,7 +11,7 @@ import { go } from "../lib/nav";
 
 export default function Login() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Prihlásenie");
+  useTitle("title.login");
   useAccessCheck();
   const buddies = useRef(null);
   const [login, setLogin] = useState("");
@@ -94,7 +94,7 @@ export default function Login() {
             </p>
             <form id="login-form" onSubmit={submit}>
               <label htmlFor="login">{t("login.identifier")}</label>
-              <input type="text" id="login" autoComplete="username" placeholder="meno alebo email" required value={login} onChange={(e) => setLogin(e.target.value)} />
+              <input type="text" id="login" autoComplete="username" placeholder={tr("ph.loginOrEmail", "meno alebo email")} required value={login} onChange={(e) => setLogin(e.target.value)} />
               <label htmlFor="password">{t("login.password")}</label>
               <PwField id="password" buddiesRef={buddies} inputProps={{
                 autoComplete: "current-password", placeholder: "••••••••", required: true,

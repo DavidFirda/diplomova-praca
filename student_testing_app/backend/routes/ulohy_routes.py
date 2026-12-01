@@ -13,6 +13,7 @@ from models import db
 from services import task_flow
 from services.task_text import normalize_lang, tt
 from services.test_flow import lock_student, pretest_state
+from services.i18n import L
 
 ulohy_bp = Blueprint("ulohy", __name__)
 
@@ -22,7 +23,7 @@ def _pretest_required():
     if pretest_state(current_user.id)["done"]:
         return None
     return jsonify({
-        "error": "Najprv musíš dokončiť predtest.",
+        "error": L("Najprv musíš dokončiť predtest.", "You need to finish the pre-test first."),
         "error_key": "test.pretestRequired",
     }), 403
 
@@ -97,7 +98,7 @@ def submit():
     data = _json()
     assignment_id = _assignment_id(data)
     if assignment_id is None:
-        return jsonify({"error": "Chýba ID úlohy."}), 400
+        return jsonify({"error": L("Chýba ID úlohy.", "Missing task ID.")}), 400
     status, body = task_flow.submit_attempt(
         current_user.id, assignment_id, data.get("code") or "", normalize_lang(data.get("lang")),
         integrity=data.get("integrity"),
@@ -111,7 +112,7 @@ def agent():
     data = _json()
     assignment_id = _assignment_id(data)
     if assignment_id is None:
-        return jsonify({"error": "Chýba ID úlohy."}), 400
+        return jsonify({"error": L("Chýba ID úlohy.", "Missing task ID.")}), 400
     status, body = task_flow.agent_chat(
         current_user.id, assignment_id,
         intent=data.get("intent"), message=data.get("message"),

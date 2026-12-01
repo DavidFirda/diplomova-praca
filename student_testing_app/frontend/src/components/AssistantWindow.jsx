@@ -95,7 +95,7 @@ export default function AssistantWindow({ win, boxRef, inputRef, inputDisabled, 
         type="button"
         className={"ul-agent-fab" + (win.fab.visible ? " is-visible" : "") + (win.fab.pulsing ? " is-pulsing" : "")}
         id="agent-fab"
-        aria-label="Asistent"
+        aria-label={t("ul.agent")}
         aria-expanded={win.panelOpen ? "true" : "false"}
         aria-controls="agent-panel"
         onClick={win.open}
@@ -103,7 +103,7 @@ export default function AssistantWindow({ win, boxRef, inputRef, inputDisabled, 
         <svg className="ul-icon" aria-hidden="true"><use href="#ul-robot" /></svg>
         <span className="ul-agent-fab__tip" role="tooltip">{t("ul.agent")}</span>
       </button>
-      <section className={"ul-agent" + (win.panelOpen ? " is-open" : "")} id="agent-panel" aria-label="Asistent" aria-hidden={win.panelOpen ? "false" : "true"}>
+      <section className={"ul-agent" + (win.panelOpen ? " is-open" : "")} id="agent-panel" aria-label={t("ul.agent")} aria-hidden={win.panelOpen ? "false" : "true"}>
         <header className="ul-agent__head">
           <div className="ul-avatar ul-avatar--lg" aria-hidden="true"><svg className="ul-icon"><use href="#ul-robot" /></svg></div>
           <div className="ul-agent__title">

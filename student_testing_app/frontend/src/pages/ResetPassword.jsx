@@ -5,12 +5,13 @@ import AuthHero from "../components/AuthHero";
 import PwField from "../components/PwField";
 import { tr, useI18n } from "../lib/i18n";
 import { useTitle } from "../lib/hooks";
+import { apiText } from "../lib/apiText";
 import { errText, msg } from "../lib/auth";
 import { go } from "../lib/nav";
 
 export default function ResetPassword() {
   const { t } = useI18n();
-  useTitle("AdaptPy – Nové heslo");
+  useTitle("title.resetPassword");
   const [params] = useSearchParams();
   const buddies = useRef(null);
   const [pw, setPw] = useState("");
@@ -40,7 +41,7 @@ export default function ResetPassword() {
       });
       const data = await response.json();
       if (response.ok) {
-        setInfo(data.message + " Presmerúvam ťa na prihlásenie...");
+        setInfo(apiText(data, "message") + " " + tr("reset.redirect", "Presmerúvam ťa na prihlásenie…"));
         setTimeout(() => go("/login"), 2000);
       } else {
         setError(msg(errText(data)));

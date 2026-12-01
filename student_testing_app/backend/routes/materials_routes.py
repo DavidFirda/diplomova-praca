@@ -19,6 +19,7 @@ from models import db
 from models_ai import CourseMaterial
 from services.ai import config as ai_config
 from services.ai.rag import indexer, readers, store
+from services.i18n import L
 
 materials_bp = Blueprint("materials", __name__)
 admin_materials_bp = Blueprint("admin_materials", __name__)
@@ -67,7 +68,7 @@ def list_visible():
 def download_visible(mid):
     m = db.session.get(CourseMaterial, mid)
     if m is None or not (m.visible_to_students or current_user.is_admin):
-        return jsonify({"error": "Materiál neexistuje."}), 404
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     return _send(m)
 
 
@@ -75,7 +76,7 @@ def _send(m):
     cfg = ai_config.load()
     path = indexer.material_path(cfg, m)
     if not os.path.isfile(path):
-        return jsonify({"error": "Súbor chýba na disku."}), 404
+        return jsonify({"error": L("Súbor chýba na disku.", "The file is missing on disk.")}), 404
     return send_file(os.path.abspath(path), as_attachment=True, download_name=m.original_name)
 
 
@@ -109,11 +110,11 @@ def admin_upload():
     cfg = ai_config.load()
     kind = request.form.get("kind", "prednaska")
     if kind not in KINDS:
-        return jsonify({"error": "Neznámy typ materiálu."}), 400
+        return jsonify({"error": L("Neznámy typ materiálu.", "Unknown material type.")}), 400
     visible = request.form.get("visible_to_students") == "true"
     files = request.files.getlist("files")
     if not files:
-        return jsonify({"error": "Nevybral si žiadny súbor."}), 400
+        return jsonify({"error": L("Nevybral si žiadny súbor.", "You did not choose any file.")}), 400
     os.makedirs(cfg.materials_dir, exist_ok=True)
 
     created, skipped = [], []
@@ -158,7 +159,7 @@ def admin_upload():
 def admin_update(mid):
     m = db.session.get(CourseMaterial, mid)
     if m is None:
-        return jsonify({"error": "Materiál neexistuje."}), 404
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     data = request.get_json(silent=True) or {}
     reindex = False
     if "title" in data:
@@ -171,12 +172,12 @@ def admin_update(mid):
         try:
             m.lecture_no = int(data["lecture_no"]) if data["lecture_no"] not in (None, "") else None
         except (TypeError, ValueError):
-            return jsonify({"error": "Číslo prednášky musí byť celé číslo."}), 400
+            return jsonify({"error": L("Číslo prednášky musí byť celé číslo.", "The lecture number must be a whole number.")}), 400
     if "weight" in data:
         try:
             m.weight = None if data["weight"] in (None, "") else max(0.0, min(float(data["weight"]), 3.0))
         except (TypeError, ValueError):
-            return jsonify({"error": "Váha musí byť číslo."}), 400
+            return jsonify({"error": L("Váha musí byť číslo.", "The weight must be a number.")}), 400
     for flag in ("use_in_assistant", "visible_to_students"):
         if flag in data:
             setattr(m, flag, bool(data[flag]))
@@ -198,7 +199,7 @@ def admin_delete(mid):
     cfg = ai_config.load()
     m = db.session.get(CourseMaterial, mid)
     if m is None:
-        return jsonify({"error": "Materiál neexistuje."}), 404
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     path = indexer.material_path(cfg, m)
     db.session.delete(m)
     db.session.commit()
@@ -215,7 +216,7 @@ def admin_delete(mid):
 def admin_download(mid):
     m = db.session.get(CourseMaterial, mid)
     if m is None:
-        return jsonify({"error": "Materiál neexistuje."}), 404
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     return _send(m)
 
 
@@ -224,7 +225,7 @@ def admin_download(mid):
 def admin_reindex(mid):
     m = db.session.get(CourseMaterial, mid)
     if m is None:
-        return jsonify({"error": "Materiál neexistuje."}), 404
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     m.status = "pending"
     db.session.commit()
     indexer.index_in_background([mid])
@@ -248,7 +249,7 @@ def admin_search_test():
     data = request.get_json(silent=True) or {}
     question = str(data.get("question") or "").strip()[:1000]
     if not question:
-        return jsonify({"error": "Napíš otázku."}), 400
+        return jsonify({"error": L("Napíš otázku.", "Type a question.")}), 400
     try:
         k = max(1, min(int(data.get("k") or 5), 15))
     except (TypeError, ValueError):

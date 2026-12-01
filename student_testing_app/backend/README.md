@@ -32,6 +32,7 @@ backend/
 │   ├── capture_output.py   # spúšťa kód v sandboxe (runner) a porovnáva výstup
 │   ├── code_runner.py      # HTTP klient pre izolovaný kontajner `runner`
 │   ├── extract_starter_code.py # kostra kódu do editora (importy, hlavička triedy/funkcie, print)
+│   ├── i18n.py             # jazyk hlášok pre UI: L("sk text", "en text") podľa cookie adaptpy_lang / "lang"
 │   ├── knowledge.py        # model znalostí: úspešnosť po kategóriách/podkategóriách, vývoj v čase,
 │   │                       #   história na zahriatie POMDP, HINT_CREDIT
 │   ├── mail_utils.py       # odosielanie emailov (reset hesla)

@@ -181,7 +181,7 @@ function DashboardAssistant() {
 
 export default function Dashboard() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Dashboard");
+  useTitle("title.dashboard");
   const [data, setData] = useState(null);
   const [ulohy, setUlohy] = useState(null);
   const [ulohyFailed, setUlohyFailed] = useState(false);
@@ -221,7 +221,7 @@ export default function Dashboard() {
   const ust = (ulohy && ulohy.stats) || { total: 0, solved: 0, solved_first_try: 0 };
   let ulohyMetric = "–";
   if (ulohy && !ulohyLocked && ust.total > 0) ulohyMetric = `${ust.solved} / ${ust.total}`;
-  let ulohyBtnText = "Začať úlohy";
+  let ulohyBtnText = tr("dash.ulohy.start", "Začať úlohy");
   if (ulohy) {
     if (ulohyLocked) ulohyBtnText = tr("dash.pretest.locked", "Najprv dokonči predtest");
     else ulohyBtnText = ulohy.current ? tr("dash.ulohy.resume", "Pokračovať v úlohe")

@@ -26,7 +26,7 @@ function Row({ m }) {
 
 export default function Materials() {
   const { t, tr, lang } = useI18n();
-  useTitle("AdaptPy – Materiály");
+  useTitle("title.materials");
   const location = useLocation();
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(false);

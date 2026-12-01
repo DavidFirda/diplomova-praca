@@ -88,7 +88,7 @@ function MaterialRow({ m, reload }) {
 
 export default function AdminMaterials() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Materiály (správa)");
+  useTitle("title.adminMaterials");
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [kind, setKind] = useState("prednaska");

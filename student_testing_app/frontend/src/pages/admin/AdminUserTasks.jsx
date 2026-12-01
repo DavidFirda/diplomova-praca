@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router";
 import AppShell from "../../components/AppShell";
 import Link from "../../components/Link";
 import OrigFlag, { OrigChip } from "../../components/OrigFlag";
-import { useI18n } from "../../lib/i18n";
+import { category, locale, questionText, tr, useI18n } from "../../lib/i18n";
 import { useTitle } from "../../lib/hooks";
 import { go } from "../../lib/nav";
 import { Chip, SaveButton, StudentHead, useOpenState } from "./shared";
@@ -11,7 +11,7 @@ import { Chip, SaveButton, StudentHead, useOpenState } from "./shared";
 function when(iso) {
   if (!iso) return "";
   const d = new Date(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
-  return isNaN(d) ? iso : d.toLocaleString();
+  return isNaN(d) ? iso : d.toLocaleString(locale());
 }
 
 async function call(path, method, body) {
@@ -27,12 +27,12 @@ async function call(path, method, body) {
 function eventSummary(e) {
   const p = e.payload || {};
   switch (e.type) {
-    case "agent_message": return `${p.role === "agent" ? "AI:" : "Student:"} ${p.text || ""}`;
+    case "agent_message": return `${p.role === "agent" ? "AI:" : `${tr("aiA.roleStudent", "Študent")}:`} ${p.text || ""}`;
     case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
     case "submission_rejected": return p.reason || "";
-    case "pomdp_update": return `reward ${p.reward} (${p.observation_correct ? "správne" : "nesprávne"}${p.failed_task ? ", 5 chýb" : ""})`;
-    case "task_assigned": return `${p.category || ""} (${p.selection || ""})`;
-    case "task_finished": return `${p.status}, pokusov ${p.attempts_used}`;
+    case "pomdp_update": return `${tr("adminUL.reward", "odmena POMDP")} ${p.reward} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""})`;
+    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${p.selection || ""})`;
+    case "task_finished": return `${tr(`adminUL.status.${p.status}`, p.status)}, ${tr("adminUL.attemptsUsed", "pokusov")} ${p.attempts_used}`;
     case "integrity_flagged": return `⚑ #${p.attempt_no}: ${(p.reasons || []).join(", ")} → ${p.confirmation || ""}`;
     case "integrity_confirmation_required": return `⚑ ${(p.reasons || []).join(", ")}`;
     default: return Object.keys(p).length ? JSON.stringify(p) : "";
@@ -100,7 +100,7 @@ function Assignment({ a, idx, details, version, reload }) {
       <div className="ux-ex__top">
         <div className="ux-ex__num">{idx + 1}</div>
         <div className="ux-ex__main">
-          <div className="ux-ex__title">{`Q#${a.question_id} · ${a.category}`}</div>
+          <div className="ux-ex__title">{`Q#${a.question_id} · ${category(a.category)}${a.subcategory ? ` › ${category(a.subcategory)}` : ""}`}</div>
           <div className="inv-stats" style={{ margin: 0 }}>
             <Chip label={tr("adminUL.attemptsUsed", "pokusov")} value={`${a.attempts_used}/5`} />
             <Chip label={tr("adminUL.hints", "nápovedy")} value={`${a.hints_used}/3`} />
@@ -117,7 +117,7 @@ function Assignment({ a, idx, details, version, reload }) {
         <summary>{`${tr("adminUL.attempt", "Pokus")} (${a.attempts.length})`}</summary>
         <details className="ux-cell__prompt" style={{ margin: "6px 0 10px" }}>
           <summary>{tr("adminUL.instruction", "Zadanie a riešenie")}</summary>
-          <pre className="ux-code ux-code--muted">{`${a.instruction == null ? "" : a.instruction}\n\nInput: ${a.input_data == null ? "" : a.input_data}`}</pre>
+          <pre className="ux-code ux-code--muted">{`${questionText(a)}\n\n${tr("test.input", "Vstup")}: ${a.input_data == null ? "" : a.input_data}`}</pre>
           <div className="ux-cell__answer-label">{tr("adminUL.solution", "Správne riešenie")}</div>
           <pre className="ux-code">{a.solution_code}</pre>
         </details>
@@ -162,7 +162,7 @@ function Assignment({ a, idx, details, version, reload }) {
 
 export default function AdminUserTasks() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Úlohy používateľa");
+  useTitle("title.adminUserTasks");
   const [params] = useSearchParams();
   const uid = params.get("uid");
   const [data, setData] = useState(null);

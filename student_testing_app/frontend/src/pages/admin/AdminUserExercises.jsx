@@ -17,7 +17,7 @@ function StatusBadge({ status }) {
 
 export default function AdminUserExercises() {
   const { t, tr, pick } = useI18n();
-  useTitle("AdaptPy – Cvičenia používateľa");
+  useTitle("title.adminUserExercises");
   const [params] = useSearchParams();
   const uid = params.get("uid");
   const [data, setData] = useState(null);

@@ -1,11 +1,14 @@
 import { useEffect } from "react";
 import { accessGranted } from "./session";
 import { go } from "./nav";
+import { useI18n } from "./i18n";
 
-export function useTitle(title) {
+// Titulok karty prehliadača: kľúč prekladu (napr. "title.stats"), prepne sa spolu s jazykom.
+export function useTitle(key) {
+  const { t, lang } = useI18n();
   useEffect(() => {
-    document.title = title;
-  }, [title]);
+    document.title = t(key);
+  }, [key, lang]);
 }
 
 export function useAccessCheck() {

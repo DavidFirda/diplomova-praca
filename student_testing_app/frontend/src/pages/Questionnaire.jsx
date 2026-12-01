@@ -8,7 +8,7 @@ import { go } from "../lib/nav";
 const CHECK_ICON = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 6 9 17l-5-5" /></svg>;
 
 function Field({ q, value, onChange }) {
-  const { tr } = useI18n();
+  const { tr, option } = useI18n();
   const label = getLang() === "en" ? q.label_en : q.label_sk;
   const common = { name: q.qkey, required: !!q.required, value, onChange: (e) => onChange(q.qkey, e.target.value) };
   let input;
@@ -16,7 +16,7 @@ function Field({ q, value, onChange }) {
     input = (
       <select {...common}>
         <option value="">{tr("fb.choose", "-- Vyber --")}</option>
-        {(q.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
+        {(q.options || []).map((o) => <option key={o} value={o}>{option(o)}</option>)}
       </select>
     );
   } else if (q.qtype === "number") {
@@ -31,7 +31,7 @@ function Field({ q, value, onChange }) {
 
 export default function Questionnaire() {
   const { t, tr } = useI18n();
-  useTitle("AdaptPy – Dotazník");
+  useTitle("title.questionnaire");
   useAccessCheck();
   const [view, setView] = useState("loading");
   const [questions, setQuestions] = useState([]);
