@@ -63,7 +63,7 @@ function NextPanel({ summary }) {
       <div className="dash-next__head">
         <span className="dash-label">{tr("dash.ulohy.current", "Rozpracovaná úloha")}</span>
         {" "}
-        <span className="dash-pill dash-pill--warn">{category(c.category)}</span>
+        <span className="dash-pill dash-pill--warn">{category(c.category)}{c.subcategory ? ` › ${category(c.subcategory)}` : ""}</span>
       </div>
       <div className="dash-next__text">{questionText(c.question)}</div>
       <div className="dash-next__input"><b>{`${tr("dash.ulohy.input", "Vstup")}:`}</b> <code>{c.question.input_data}</code></div>

@@ -23,12 +23,31 @@ from algorithms.q_selector import QLearningQuestionSelector
 from algorithms.random_selector import RandomQuestionSelector
 from models import db, Student, Question, StudentAnswer, TestProgress, AnswerAttempt
 from services.extract_starter_code import extract_starter_code
+from taxonomy import CATEGORIES
 
 # Pevný zoznam otázok predtestu (poradie sa zachováva).
-PRETEST_QUESTION_IDS = [1, 4, 11, 7, 47, 50, 2, 5, 20, 2635, 15, 23]
+# 3 otázky z každej kategórie taxonómie (taxonomy.py), každá z inej podkategórie,
+# striedané po kategóriách a od ľahších k ťažším. Rovnaký počet otázok na kategóriu =
+# POMDP pri Úlohách začína s rovnako istým odhadom pre všetky kategórie.
+PRETEST_QUESTION_IDS = [
+    23,     # General Concepts / Variables            Fahrenheit -> Celzius
+    1,      # Data Types / Lists                       súčet štvorcov zoznamu
+    1333,   # Functions / Function Definition          funkcia: číslo * 3
+    149,    # Object-Oriented Programming / Class      trieda Person s atribútmi
+    182,    # General Concepts / Branching             minimum troch čísel (if/elif)
+    72,     # Data Types / Strings                     veta odzadu
+    5,      # Functions / Lambda Expressions           triedenie tuplov podľa 3. prvku
+    709,    # Object-Oriented Programming / Class      Square + metóda find_area
+    118,    # General Concepts / For Loops             súčet prvých 10 párnych čísel
+    11,     # Data Types / Dictionaries                hodnota kľúča v slovníku
+    1489,   # Functions / Generators                   generátor nepárnych čísel
+    608,    # Object-Oriented Programming / Class      Human + metóda greet
+]
 
 MAIN_TEST_TOTAL = 30
-TEST_CATEGORIES = ["Data Structures", "Syntax", "Sorting", "Scientific Computing"]
+# Hlavný test sa bude ešte meniť; zatiaľ len vyberá z kategórií aktuálnej taxonómie
+# (so starými názvami by po zmene datasetu nenašiel žiadne otázky).
+TEST_CATEGORIES = list(CATEGORIES)
 
 # Po prvej nesprávnej odpovedi má študent jednu opravu.
 MAX_RETRIES = 1
@@ -221,9 +240,11 @@ def pretest_state(student_id):
     """
     turn = get_turn(student_id, "predtest")
     total = len(PRETEST_QUESTION_IDS)
+    # počítajú sa len otázky aktuálneho predtestu (nie odpovede na otázky staršej verzie)
+    answered = len(turn.answered & set(PRETEST_QUESTION_IDS))
     return {
         "total": total,
-        "answered": min(len(turn.answered), total),
+        "answered": answered,
         "done": turn.expected_question_id is None,
         "next_question_id": turn.expected_question_id,
     }
@@ -275,6 +296,7 @@ def question_payload(question, **extra):
         "instruction_sk": question.instruction_sk,
         "input_data": question.input_data,
         "category": question.category,
+        "subcategory": question.subcategory,
         "starter_code": extract_starter_code(question.output),
     }
     data.update(extra)

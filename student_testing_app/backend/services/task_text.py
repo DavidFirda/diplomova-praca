@@ -57,12 +57,14 @@ TEXT = {
         "cons.comp": "zápis typu comprehension", "cons.lambda": "funkciu lambda",
         "cons.try": "ošetrenie výnimiek (try)", "cons.class": "triedu (class)",
         "cons.import": "import modulu", "cons.print": "výpis cez print()",
-        "cat.Data Structures": "Zamysli sa, aká dátová štruktúra (list, tuple, dict, set) je vo vstupe a ako sa "
-                               "k jej prvkom pristupuje alebo ako sa dopĺňa.",
-        "cat.Syntax": "Skontroluj základy: priradenia, operátory, odsadenie a to, čo presne vypisuje print().",
-        "cat.Sorting": "Rozmysli si, podľa čoho sa má triediť, v akom poradí (vzostupne/zostupne) a či sa má "
-                       "zmeniť pôvodný zoznam alebo vzniknúť nový.",
-        "cat.Scientific Computing": "Rozlož výpočet na kroky a over každý medzivýsledok; pozor na typy čísel a zaokrúhľovanie.",
+        "cat.General Concepts": "Skontroluj základy: aké premenné potrebuješ, kedy sa má vykonať ktorá vetva "
+                                "if/elif/else a koľkokrát sa má zopakovať cyklus (for/while) - a čo presne vypisuje print().",
+        "cat.Data Types": "Zamysli sa, s akým typom údajov pracuješ (zoznam, reťazec, slovník, n-tica) a ako sa "
+                          "k jeho prvkom pristupuje, ako sa prechádza a ako sa mení alebo dopĺňa.",
+        "cat.Functions": "Over si hlavičku funkcie: aké parametre prijíma, čo má vrátiť cez return (alebo vygenerovať "
+                         "cez yield) a či ju naozaj zavoláš so vstupom zo zadania.",
+        "cat.Object-Oriented Programming": "Pozri sa na triedu: čo sa má uložiť do atribútov v __init__ (self.…), "
+                                           "aké metódy má mať a ako vytvoríš objekt a zavoláš na ňom metódu.",
         "cat.generic": "Rozlož zadanie na menšie kroky a každý si over vlastným výpisom.",
     },
     "en": {
@@ -115,12 +117,14 @@ TEXT = {
         "cons.comp": "a comprehension", "cons.lambda": "a lambda function",
         "cons.try": "exception handling (try)", "cons.class": "a class",
         "cons.import": "a module import", "cons.print": "output via print()",
-        "cat.Data Structures": "Think about which data structure (list, tuple, dict, set) is in the input and how its "
-                               "elements are accessed or added.",
-        "cat.Syntax": "Check the basics: assignments, operators, indentation and exactly what print() outputs.",
-        "cat.Sorting": "Decide what to sort by, in which order (ascending/descending) and whether the original list "
-                       "should change or a new one be created.",
-        "cat.Scientific Computing": "Break the computation into steps and verify each intermediate result; watch number types and rounding.",
+        "cat.General Concepts": "Check the basics: which variables you need, when each if/elif/else branch should run "
+                                "and how many times the loop (for/while) should repeat - and exactly what print() outputs.",
+        "cat.Data Types": "Think about which data type you work with (list, string, dictionary, tuple) and how its "
+                          "elements are accessed, iterated over and changed or added.",
+        "cat.Functions": "Check the function header: which parameters it takes, what it should return (or yield) "
+                         "and whether you actually call it with the input from the task.",
+        "cat.Object-Oriented Programming": "Look at the class: what should be stored in attributes in __init__ (self.…), "
+                                           "which methods it needs and how you create an object and call a method on it.",
         "cat.generic": "Break the task into smaller steps and check each one with your own print.",
     },
 }

@@ -6,6 +6,7 @@ export default function TestCard({
   showSubmit, submitDisabled, showNext, result, onSubmit, onNext,
 }) {
   const { t, questionText, category } = useI18n();
+  const sub = question && question.subcategory ? ` › ${category(question.subcategory)}` : "";
   return (
     <div className="centered-card" style={{ maxWidth: "720px" }}>
       <div className="test-card" id="test-container">
@@ -27,8 +28,8 @@ export default function TestCard({
         <pre id="input" className="test-input-plain">{question ? question.input_data : ""}</pre>
         <p className="test-category" id="category">
           {question && (categoryAsText
-            ? `${t("test.category")}: ${category(question.category)}`
-            : <><strong>{t("test.category")}:</strong> {category(question.category)}</>)}
+            ? `${t("test.category")}: ${category(question.category)}${sub}`
+            : <><strong>{t("test.category")}:</strong> {category(question.category)}{sub}</>)}
         </p>
         <CodeEditor editorRef={editorRef} options={editorOptions} onReady={onEditorReady} />
         <input type="hidden" id="question_id" value={question ? question.id : ""} readOnly />

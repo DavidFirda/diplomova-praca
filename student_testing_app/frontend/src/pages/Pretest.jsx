@@ -26,7 +26,6 @@ export default function Pretest() {
   const [result, setResult] = useState({ text: "", kind: null });
 
   function goToDashboard() {
-    localStorage.setItem("test_categories", JSON.stringify(["Data Structures", "Syntax", "Sorting", "Scientific Computing"]));
     go("/dashboard");
   }
 

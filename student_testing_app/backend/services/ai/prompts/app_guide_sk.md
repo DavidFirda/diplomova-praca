@@ -31,7 +31,7 @@ AdaptPy je webová aplikácia na precvičovanie programovania v Pythone. Prispô
 Adaptívne testy – otázky sa vyberajú podľa výkonnosti študenta. Dajú sa absolvovať viackrát. Dostupné až po predteste a len ak ich vyučujúci sprístupní.
 
 ## Štatistika (/analyza)
-Prehľad výsledkov: počet správnych odpovedí, správnosť, percentil a výsledky predtestu podľa kategórií.
+Prehľad výsledkov z predtestu, testov a úloh: celková úspešnosť, graf „Vývoj znalostí“ (odhad zvládnutia každej kategórie po každom výsledku; kategórie pod 60 % sú slabé a systém z nich dáva viac úloh) a úspešnosť podľa kategórií, ktoré sa dajú rozbaliť na podkategórie. Kategórie úloh: Všeobecné koncepty, Údajové typy, Funkcie, Objektovo orientované programovanie.
 
 ## Materiály (/materialy)
 Prednášky a knihy predmetu na stiahnutie – len tie, ktoré vyučujúci sprístupnil.

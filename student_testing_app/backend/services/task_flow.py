@@ -24,6 +24,7 @@ from flask import current_app
 
 from algorithms.pomdp_task_selector import POMDPTaskSelector
 from models import db, StudentAnswer
+from services.knowledge import hint_credit, pomdp_history, topic_mastery
 from models_ulohy import TaskAssignment, TaskAttempt, TaskEvent
 from services import integrity as integrity_check
 from services import task_agent
@@ -32,12 +33,12 @@ from services.extract_starter_code import extract_starter_code
 from services.task_feedback import build_feedback, feedback_payload
 from services.task_log import log_event
 from services.task_text import normalize_lang, tt
-from services.test_flow import TEST_CATEGORIES, get_question, lock_student, question_payload
+from services.test_flow import get_question, lock_student, question_payload
+from taxonomy import CATEGORIES
 
 MAX_ATTEMPTS = 5            # po 5 nesprávnych pokusoch je úloha nesprávna a ukáže sa riešenie
 AGENT_AFTER_WRONG = 0       # AI asistent (chat) je dostupný od začiatku úlohy
 MAX_HINTS = task_agent.MAX_HINTS
-HINT_CREDIT = (1.0, 0.75, 0.5, 0.25)   # hodnotenie vyriešenej úlohy podľa počtu nápoved
 MAX_CODE_LEN = 20000
 MAX_MESSAGE_LEN = 1000
 
@@ -56,13 +57,6 @@ def open_assignment(student_id):
 def last_attempt(assignment):
     return (TaskAttempt.query.filter_by(assignment_id=assignment.id)
             .order_by(TaskAttempt.attempt_no.desc()).first())
-
-
-def _student_history(student_id):
-    """[(kategória, správne?)] doterajších odpovedí z testov (na zahriatie POMDP)."""
-    rows = (StudentAnswer.query.filter_by(student_id=student_id)
-            .order_by(StudentAnswer.id).all())
-    return [(r.category, r.is_correct) for r in rows]
 
 
 def _seen_question_ids(student_id):
@@ -88,12 +82,13 @@ def start_task(student_id):
 
     apply_pending_pomdp(student_id)
 
+    # POMDP vyberie kategóriu (akcia), _pick z nej náhodne nevidenú úlohu
     selector = POMDPTaskSelector(
         student_id=int(student_id),
-        categories=TEST_CATEGORIES,
+        categories=CATEGORIES,
         excluded_ids=list(_seen_question_ids(student_id)),
         fallback_excluded_ids=list(_task_question_ids(student_id)),
-        history=_student_history(student_id),
+        history=pomdp_history(student_id),
     )
     question, level = selector.select()
     if question is None:
@@ -106,18 +101,14 @@ def start_task(student_id):
     db.session.add(assignment)
     db.session.flush()
     log_event(student_id, "task_assigned", assignment,
-              payload={"category": question.category, "selection": level})
+              payload={"category": question.category, "subcategory": question.subcategory,
+                       "selection": level})
     return assignment, True
 
 
 # ------------------------------------------------------------
 # Nápovedy a hodnotenie
 # ------------------------------------------------------------
-def hint_credit(hints_used):
-    """Hodnotenie vyriešenej úlohy (0-1) podľa počtu použitých nápoved."""
-    return HINT_CREDIT[max(0, min(int(hints_used or 0), len(HINT_CREDIT) - 1))]
-
-
 def task_credit(a):
     """Hodnotenie úlohy: vyriešená -> podľa nápoved, nevyriešená -> 0, otvorená/zrušená -> None."""
     if a.status == "solved":
@@ -179,8 +170,8 @@ def apply_pomdp(assignment):
     failed = assignment.status == "failed"
     try:
         selector = POMDPTaskSelector(
-            student_id=int(assignment.student_id), categories=TEST_CATEGORIES,
-            history=_student_history(assignment.student_id),
+            student_id=int(assignment.student_id), categories=CATEGORIES,
+            history=pomdp_history(assignment.student_id),
         )
         credit = 0.0 if failed else hint_credit(assignment.hints_used)
         reward = selector.update_after_task(
@@ -272,24 +263,6 @@ def assignment_payload(a, lang="sk"):
     return data
 
 
-def task_category_stats(student_id):
-    """Úlohy po kategóriách: počet ukončených, vyriešených a hodnotenie (so zrážkou za nápovedy)."""
-    rows = (TaskAssignment.query
-            .filter(TaskAssignment.student_id == student_id,
-                    TaskAssignment.status.in_(("solved", "failed"))).all())
-    cats = {}
-    for r in rows:
-        c = cats.setdefault(r.category or "Ostatné", {"total": 0, "solved": 0, "score": 0.0, "hints": 0})
-        c["total"] += 1
-        c["solved"] += 1 if r.status == "solved" else 0
-        c["score"] += task_credit(r)
-        c["hints"] += r.hints_used or 0
-    return [{
-        "category": cat, "total": v["total"], "solved": v["solved"], "hints_used": v["hints"],
-        "score_percent": round(100 * v["score"] / v["total"]) if v["total"] else 0,
-    } for cat, v in sorted(cats.items())]
-
-
 def task_stats(student_id):
     rows = TaskAssignment.query.filter_by(student_id=student_id).all()
     solved = [r for r in rows if r.status == "solved"]
@@ -308,35 +281,6 @@ def task_stats(student_id):
     }
 
 
-def topic_mastery(student_id):
-    """
-    Zvládnutie tém v % pre dashboard: odpovede z testov + výsledky úloh
-    (vyriešená úloha = správne, nevyriešená = nesprávne). `percent` je None,
-    kým o téme študent zatiaľ nemá žiadny výsledok.
-    """
-    correct = {c: 0 for c in TEST_CATEGORIES}
-    total = {c: 0 for c in TEST_CATEGORIES}
-    answers = (db.session.query(StudentAnswer.category, StudentAnswer.is_correct)
-               .filter(StudentAnswer.student_id == student_id).all())
-    for category, ok in answers:
-        if category in total:
-            total[category] += 1
-            correct[category] += 1 if ok else 0
-    tasks = (db.session.query(TaskAssignment.category, TaskAssignment.status, TaskAssignment.hints_used)
-             .filter(TaskAssignment.student_id == student_id,
-                     TaskAssignment.status.in_(("solved", "failed"))).all())
-    for category, status, hints in tasks:
-        if category in total:
-            total[category] += 1
-            # vyriešená s nápovedou sa počíta len čiastočne (HINT_CREDIT)
-            correct[category] += hint_credit(hints) if status == "solved" else 0
-    return [
-        {"category": c, "answered": total[c],
-         "percent": round(100 * correct[c] / total[c]) if total[c] else None}
-        for c in TEST_CATEGORIES
-    ]
-
-
 def dashboard_summary(student_id):
     """Súhrn pre kartu Úlohy na dashboarde (rozpracovaná úloha, štatistika, zvládnutie tém)."""
     assignment = open_assignment(student_id)
@@ -346,6 +290,7 @@ def dashboard_summary(student_id):
         current = {
             "question": question_payload(question),
             "category": assignment.category,
+            "subcategory": question.subcategory,
             "attempts_used": assignment.attempts_used,
             "wrong_attempts": assignment.wrong_attempts,
             "max_attempts": MAX_ATTEMPTS,

@@ -6,8 +6,10 @@ import os
 
 import click
 import pandas as pd
+from sqlalchemy import case, func, select, update
 
-from models import db, Student, Question, FeedbackQuestion
+import taxonomy
+from models import db, Student, Question, StudentAnswer, TestSummary, FeedbackQuestion
 
 QUESTIONS_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "final_dataset.csv")
 
@@ -31,49 +33,161 @@ _FEEDBACK_SEED = [
 ]
 
 
-def seed_questions():
-    """Načíta otázky z final_dataset.csv, ak je tabuľka questions prázdna."""
-    if Question.query.first():
-        return print("[seed] otázky už existujú - preskakujem")
+# stĺpec v DB  <-  stĺpec v CSV
+_QUESTION_COLUMNS = {
+    "instruction": "Instruction",
+    "instruction_sk": "Instruction_SK",
+    "input_data": "Input",
+    "output": "Output",
+    "category": "Category",
+    "subcategory": "Subcategory",
+    "incorrect_output": "IncorrectOutput",
+    "concepts": "Concepts",
+}
+_SYNC_CHUNK = 200       # riadkov na jeden UPDATE (Neon: menej round-tripov)
+
+
+def _csv_questions():
+    """{id: {stĺpec_db: hodnota}} z final_dataset.csv (prázdne bunky -> None, Input ako text)."""
+    df = pd.read_csv(QUESTIONS_CSV, dtype=str, keep_default_na=False)
+    rows = {}
+    for record in df.to_dict("records"):
+        row = {col: (record.get(csv_col) or None) for col, csv_col in _QUESTION_COLUMNS.items()}
+        row["input_data"] = record.get("Input", "")      # pôvodne vždy str(...) - prázdny vstup je ""
+        row["active"] = True
+        rows[int(record["ID"])] = row
+    return rows
+
+
+def _bulk_update(changes):
+    """UPDATE questions po dávkach: SET stĺpec = CASE id WHEN ... END WHERE id IN (...)."""
+    items = list(changes.items())
+    for start in range(0, len(items), _SYNC_CHUNK):
+        chunk = dict(items[start:start + _SYNC_CHUNK])
+        columns = sorted({col for values in chunk.values() for col in values})
+        values = {}
+        for col in columns:
+            whens = {qid: vals[col] for qid, vals in chunk.items() if col in vals}
+            values[col] = case(whens, value=Question.id, else_=getattr(Question, col))
+        db.session.execute(update(Question).where(Question.id.in_(list(chunk))).values(**values))
+
+
+def sync_questions():
+    """
+    Zosúladí tabuľku questions s final_dataset.csv (CSV je zdroj pravdy):
+      - nové ID sa vložia, existujúcim sa prepíšu zmenené stĺpce (zadanie, riešenie,
+        kategória, podkategória, koncepty, ...),
+      - otázky, ktoré v CSV už nie sú, sa len deaktivujú (active=False) - môžu na ne
+        odkazovať staré odpovede a úlohy, ale do nových úloh sa nevyberajú.
+    Ak sa niektorým otázkam zmenila kategória, prepíšu sa aj kategórie uložené
+    pri odpovediach a úlohách (relabel_answers). Idempotentné - pri nezmenenom CSV nič nerobí.
+    """
     if not os.path.exists(QUESTIONS_CSV):
         return print(f"[seed] {QUESTIONS_CSV} neexistuje - otázky nenačítané")
 
-    df = pd.read_csv(QUESTIONS_CSV)
-    df = df.astype(object).where(df.notna(), None)   # NaN -> NULL
+    csv_rows = _csv_questions()
+    unknown = {(r["category"], r["subcategory"]) for r in csv_rows.values()
+               if not taxonomy.is_known(r["category"], r["subcategory"])}
+    if unknown:
+        print(f"[seed] POZOR: kategórie mimo taxonómie (taxonomy.py): {sorted(unknown)}")
+
+    columns = list(_QUESTION_COLUMNS) + ["active"]
+    existing = {
+        row[0]: dict(zip(columns, row[1:]))
+        for row in db.session.query(Question.id, *[getattr(Question, c) for c in columns])
+    }
+
+    new = [Question(id=qid, **row) for qid, row in csv_rows.items() if qid not in existing]
+    changes, recategorized = {}, set()
+    for qid, row in csv_rows.items():
+        if qid not in existing:
+            continue
+        diff = {c: v for c, v in row.items() if existing[qid][c] != v}
+        if diff:
+            changes[qid] = diff
+            if "category" in diff or "subcategory" in diff:
+                recategorized.add(qid)
+    deactivated = [qid for qid, old in existing.items() if qid not in csv_rows and old["active"]]
+    for qid in deactivated:
+        changes[qid] = {"active": False}
+
+    db.session.add_all(new)
+    _bulk_update(changes)
+    db.session.commit()
+    print(f"[seed] otázky: {len(csv_rows)} v CSV, nových {len(new)}, zmenených "
+          f"{len(changes) - len(deactivated)} (z toho iná kategória {len(recategorized)}), "
+          f"deaktivovaných {len(deactivated)}")
+
+    if recategorized:
+        relabel_answers(recategorized)
+    _check_pretest()
+
+
+def relabel_answers(question_ids):
+    """
+    Kategória je pri odpovediach (student_answers) a úlohách (task_assignments) uložená
+    ako kópia z otázky. Po zmene taxonómie ju prepíšeme podľa otázky, aby sa staré výsledky
+    započítali do nových kategórií (štatistiky, zahriatie POMDP). Súhrny testov (test_summaries)
+    sú z odpovedí odvodené, preto sa dotknutým študentom prepočítajú.
+    Mení len otázky zo zoznamu (ručné úpravy admina pri iných otázkach ostanú).
+    """
+    from models_ulohy import TaskAssignment
+
+    ids = list(question_ids)
+    students = set()
+    changed_answers = changed_tasks = 0
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        for model in (StudentAnswer, TaskAssignment):
+            q_cat = (select(Question.category).where(Question.id == model.question_id)
+                     .scalar_subquery())
+            cond = (model.question_id.in_(chunk), model.category != q_cat)
+            students |= {r[0] for r in db.session.query(model.student_id).filter(*cond).distinct()}
+            count = db.session.execute(
+                update(model).where(*cond).values(category=q_cat).execution_options(synchronize_session=False)
+            ).rowcount
+            if model is StudentAnswer:
+                changed_answers += count
+            else:
+                changed_tasks += count
+
+    if students:
+        _rebuild_test_summaries(students)
+    db.session.commit()
+    print(f"[seed] nová taxonómia: prepísané kategórie {changed_answers} odpovedí a {changed_tasks} úloh "
+          f"({len(students)} študentov)")
+
+
+def _rebuild_test_summaries(student_ids):
+    """test_summaries = súčty odpovedí hlavného testu po kategóriách (predtest sa nesumarizuje)."""
+    student_ids = list(student_ids)
+    TestSummary.query.filter(TestSummary.student_id.in_(student_ids)).delete(synchronize_session=False)
+    rows = (db.session.query(
+                StudentAnswer.student_id, StudentAnswer.test_type, StudentAnswer.test_session,
+                StudentAnswer.category, func.count(StudentAnswer.id),
+                func.sum(case((StudentAnswer.is_correct.is_(True), 1), else_=0)))
+            .filter(StudentAnswer.student_id.in_(student_ids), StudentAnswer.test_type != "predtest")
+            .group_by(StudentAnswer.student_id, StudentAnswer.test_type,
+                      StudentAnswer.test_session, StudentAnswer.category))
     db.session.add_all(
-        Question(
-            id=int(row["ID"]),
-            instruction=row["Instruction"],
-            instruction_sk=row.get("Instruction_SK"),
-            input_data=str(row["Input"]),
-            output=row["Output"],
-            category=row["Category"],
-            subcategory=row["Subcategory"],
-            incorrect_output=row["IncorrectOutput"],
-        )
-        for _, row in df.iterrows()
+        TestSummary(student_id=sid, test_type=ttype, test_session=session, category=cat,
+                    total_answers=int(total), correct_answers=int(correct or 0),
+                    incorrect_answers=int(total) - int(correct or 0))
+        for sid, ttype, session, cat, total, correct in rows
     )
-    db.session.commit()
-    print(f"[seed] načítaných {len(df)} otázok")
 
 
-def sync_instruction_sk():
-    """Doplnenie slovenského znenia úloh (stĺpec Instruction_SK v CSV)."""
-    if not os.path.exists(QUESTIONS_CSV):
-        return
-    df = pd.read_csv(QUESTIONS_CSV)
-    if "Instruction_SK" not in df.columns:
-        return print("[seed] CSV nemá stĺpec Instruction_SK - preklady zadaní preskočené")
-
-    df = df.astype(object).where(df.notna(), None)
-    sk_by_id = {int(row["ID"]): row["Instruction_SK"] for _, row in df.iterrows() if row["Instruction_SK"]}
-    changed = 0
-    for q in Question.query.filter(Question.id.in_(list(sk_by_id))).all():
-        if q.instruction_sk != sk_by_id[q.id]:
-            q.instruction_sk = sk_by_id[q.id]
-            changed += 1
-    db.session.commit()
-    print(f"[seed] slovenské zadania: {len(sk_by_id)} v CSV, aktualizovaných {changed}")
+def _check_pretest():
+    """Upozorní, ak niektorá otázka predtestu chýba alebo je deaktivovaná."""
+    from services.test_flow import PRETEST_QUESTION_IDS
+    found = {q.id: q for q in Question.query.filter(Question.id.in_(PRETEST_QUESTION_IDS))}
+    bad = [qid for qid in PRETEST_QUESTION_IDS if qid not in found or not found[qid].active]
+    if bad:
+        print(f"[seed] POZOR: otázky predtestu chýbajú v datasete alebo sú neaktívne: {bad}")
+    covered = {found[qid].category for qid in PRETEST_QUESTION_IDS if qid in found}
+    missing = [c for c in taxonomy.CATEGORIES if c not in covered]
+    if missing:
+        print(f"[seed] POZOR: predtest nepokrýva kategórie: {missing}")
 
 
 def seed_feedback_questions():
@@ -126,8 +240,7 @@ def sync_exercises():
 def register_cli(app):
     @app.cli.command("bootstrap")
     def bootstrap():
-        seed_questions()
-        sync_instruction_sk()
+        sync_questions()
         seed_feedback_questions()
         seed_admin()
         sync_exercises()

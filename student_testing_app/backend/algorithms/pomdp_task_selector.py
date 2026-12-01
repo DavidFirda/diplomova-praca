@@ -3,12 +3,18 @@
 #
 # Rovnaký POMDP ako pri hlavnom teste (algorithms/pomdp.py), len:
 #  - stav sa drží v samostatnom súbore pomdp_<id>_ulohy.json (nemieša sa s testami),
-#  - pri prvom vytvorení sa politika "zahreje" z doterajších odpovedí študenta
-#    (predtest, testy), takže hneď vie, ktoré kategórie študent zvláda slabšie,
+#  - akcia POMDP = kategória taxonómie (taxonomy.py); z vybranej kategórie sa
+#    úloha vyberie NÁHODNE (rovnomerne spomedzi aktívnych, ešte nevidených otázok),
+#  - pri prvom vytvorení sa politika "zahreje" z doterajších výsledkov študenta
+#    (predtest, testy aj ukončené úlohy), takže hneď vie, ktoré kategórie študent
+#    zvláda slabšie,
+#  - stav si pamätá zoznam kategórií; keď sa taxonómia zmení, starý stav sa odloží
+#    (.old) a politika sa znova zahreje z histórie (už v nových kategóriách),
 #  - výber otázky vie ustúpiť, keď v kategórii došli nevidené otázky,
 #  - výsledok úlohy sa odovzdáva ako pozorovanie + odmena; neúspešná úloha
 #    (5 nesprávnych pokusov) má pevne zápornú odmenu a stav sa nezlepší.
 # ============================================================
+import json
 import os
 import random
 
@@ -26,38 +32,60 @@ class POMDPTaskSelector(POMDPQuestionSelector):
         """
         excluded_ids          - otázky, ktoré sa majú vynechať (už videné),
         fallback_excluded_ids - prísnejšia záloha: čo sa vynechá, ak nevidené došli,
-        history               - [(kategória, správne?)] doterajších odpovedí študenta
-                                (použije sa len pri prvom vytvorení stavu).
+        history               - [(kategória, výsledok 0-1)] doterajších výsledkov študenta
+                                v časovom poradí (services/knowledge.pomdp_history);
+                                použije sa len pri (znovu)vytvorení stavu.
         """
         self.fallback_excluded_ids = list(fallback_excluded_ids or [])
         self.rewards = {"count": 0, "total": 0.0, "last": None}
+        self._stale_categories = False
         super().__init__(student_id, TASK_SESSION, categories, excluded_ids)
-        if not os.path.exists(self.model_path):
+        if not os.path.exists(self.model_path) or self._stale_categories:
             self._warm_start(history or [])
             self._save_state()
 
-    # --- stav v súbore navyše: súhrn odmien ---
+    # --- načítanie stavu: len ak bol uložený pre tie isté kategórie ---
+    def _load_state(self):
+        if os.path.exists(self.model_path):
+            try:
+                with open(self.model_path, "r") as f:
+                    saved_categories = json.load(f).get("categories")
+            except ValueError:
+                saved_categories = None
+            if saved_categories != list(self.categories):
+                # iná taxonómia (alebo starý formát bez zoznamu kategórií): stav sa odloží
+                # a POMDP sa znova zahreje z histórie študenta
+                os.replace(self.model_path, self.model_path + ".old")
+                self._stale_categories = True
+                return
+        super()._load_state()
+
+    # --- stav v súbore navyše: kategórie a súhrn odmien ---
     def _restore_extra(self, saved):
         rewards = saved.get("rewards")
         if isinstance(rewards, dict):
             self.rewards.update(rewards)
 
     def _extra_state(self):
-        return {"rewards": self.rewards}
+        return {"categories": list(self.categories), "rewards": self.rewards}
 
     # --- zahriatie politiky z histórie ---
     def _warm_start(self, history):
+        """Výsledok 1 = správne, 0 = nesprávne, medzi = úloha vyriešená s nápovedami (HINT_CREDIT)."""
         policy = self.model.agent.policy_model
         reward_model = self.model.env.reward_model
-        for category, correct in history:
+        for category, result in history:
             if category in self.categories:
-                policy.update_performance(category, bool(correct))
-                reward_model.update_performance(category, bool(correct))
+                weight = max(0.0, min(float(result), 1.0))
+                policy.update_performance(category, weight >= 1.0, weight=weight)
+                reward_model.update_performance(category, weight >= 1.0, weight=weight)
 
-    # --- výber úlohy ---
+    # --- výber úlohy: náhodne z kategórie, ktorú zvolil POMDP ---
     def _pick(self, category, excluded):
         ids = [row[0] for row in Question.query.filter(
-            Question.category == category, ~Question.id.in_(excluded)
+            Question.category == category,
+            Question.active.is_(True),
+            ~Question.id.in_(excluded),
         ).with_entities(Question.id).all()]
         return Question.query.get(random.choice(ids)) if ids else None
 
@@ -92,7 +120,7 @@ class POMDPTaskSelector(POMDPQuestionSelector):
           správne         -> pozorovanie "správne", odmena podľa modelu (prechod stavov),
           failed (5 chýb) -> pozorovanie "nesprávne", pevne záporná odmena a stav sa
                              nezlepší (kategória sa tým označí ako slabšia).
-          credit (0-1)    -> vyriešené s nápovedami (HINT_CREDIT v task_flow): výkon v kategórii
+          credit (0-1)    -> vyriešené s nápovedami (HINT_CREDIT v services/knowledge.py): výkon v kategórii
                              sa aktualizuje len čiastočne (alpha += credit, beta += 1 - credit),
                              kladná odmena sa zníži v rovnakom pomere; pri credit < 0,5 (3 nápovedy)
                              sa pozorovanie berie ako "nesprávne" a stav sa nezlepší.

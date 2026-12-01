@@ -31,13 +31,17 @@ backend/
 │   ├── test_flow.py        # logika testov: kto je na rade, progres, stavový automat otázky
 │   ├── capture_output.py   # spúšťa kód v sandboxe (runner) a porovnáva výstup
 │   ├── code_runner.py      # HTTP klient pre izolovaný kontajner `runner`
-│   ├── extract_starter_code.py
+│   ├── extract_starter_code.py # kostra kódu do editora (importy, hlavička triedy/funkcie, print)
+│   ├── knowledge.py        # model znalostí: úspešnosť po kategóriách/podkategóriách, vývoj v čase,
+│   │                       #   história na zahriatie POMDP, HINT_CREDIT
 │   ├── mail_utils.py       # odosielanie emailov (reset hesla)
 │   ├── task_flow.py        # Úlohy: stavový automat (pokusy, asistent, riešenie, POMDP)
 │   ├── task_feedback.py    #   spätná väzba k nesprávnemu pokusu (bez prezradenia riešenia)
 │   ├── task_agent.py       #   asistent (pravidlový; `reply()` sa dá nahradiť LLM)
 │   ├── task_log.py         #   logovanie: tabuľka task_events + textový JSONL súbor
 │   └── task_text.py        #   SK/EN texty pre Úlohy
+│
+├── taxonomy.py             # kategórie a podkategórie úloh (jediný zoznam v kóde)
 │
 └── algorithms/             # adaptívny výber úloh
     ├── random_selector.py  # náhodný výber (baseline)
@@ -56,7 +60,7 @@ backend/
 | Model | Popis |
 |---|---|
 | `Student` | Používateľ (login, email, heslo, **rola** user/admin) |
-| `Question` | Programátorská úloha (zadanie, kategória, očakávaný výstup) |
+| `Question` | Programátorská úloha (zadanie, kategória, podkategória, koncepty, očakávaný výstup, `active`) |
 | `StudentAnswer` | Odpoveď študenta na úlohu |
 | `TestSummary` | Súhrn absolvovaného testu |
 | `TestProgress` | Rozpracovaný/dokončený hlavný test a otázka, na ktorej študent skončil |
@@ -92,7 +96,11 @@ Zoznam namapovaných stránok (URL → HTML) je v `app.py` v `PAGE_ROUTES`.
 
 Rozhranie `/ulohy` funguje ako test, ale úlohy vyberá **iba POMDP**
 (`algorithms/pomdp_task_selector.py`, stav v `data/pomdp/pomdp_<id>_ulohy.json`)
-z tém, ktoré študent zatiaľ nezvláda. Pravidlá (konštanty v `task_flow.py`):
+z tém, ktoré študent zatiaľ nezvláda: POMDP zvolí **kategóriu** taxonómie
+(`taxonomy.py`) a z nej sa **náhodne** vyberie aktívna, ešte nevidená úloha.
+Pri prvom vytvorení (alebo po zmene zoznamu kategórií) sa POMDP zahreje
+z doterajších výsledkov študenta (predtest, testy, úlohy) - `knowledge.pomdp_history`.
+Pravidlá (konštanty v `task_flow.py`):
 
 - študent má `MAX_ATTEMPTS = 5` pokusov; prvý robí bez pomoci,
 - po nesprávnom pokuse dostane spätnú väzbu (čo bolo zle), kód musí opraviť sám,
@@ -119,8 +127,10 @@ kontajnera (`entrypoint.sh`) bežia **raz**, ešte pred workermi:
 1. `flask db upgrade` — aplikuje migrácie z `migrations/versions/`. Prvá
    (`0001_baseline`) je idempotentná: na prázdnej DB vytvorí tabuľky, na DB
    z predošlých verzií len doplní chýbajúce stĺpce a dáta nechá.
-2. `flask bootstrap` — naplní otázky (z `final_dataset.csv`), otázky dotazníka,
-   admin účet (`ADMIN_LOGIN` / `ADMIN_PASSWORD`) a cvičenia. Idempotentné.
+2. `flask bootstrap` — zosúladí otázky s `final_dataset.csv` (nové vloží, zmenené
+   prepíše, chýbajúce deaktivuje; pri zmene kategórie prepíše kategóriu aj pri starých
+   odpovediach a úlohách), naplní otázky dotazníka, admin účet
+   (`ADMIN_LOGIN` / `ADMIN_PASSWORD`) a cvičenia. Idempotentné.
 3. `gunicorn` — workery už nič nemenia v schéme ani nenapĺňajú DB.
 
 Zmena modelu = nová migrácia (v priečinku `backend/`):

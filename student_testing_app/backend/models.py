@@ -46,9 +46,12 @@ class Question(db.Model):
     instruction_sk = db.Column(db.Text)
     input_data = db.Column(db.Text)
     output = db.Column(db.Text, nullable=False)
-    category = db.Column(db.String(100), nullable=False)
-    subcategory = db.Column(db.String(100))
+    category = db.Column(db.String(100), nullable=False)       # kategória taxonómie (taxonomy.py)
+    subcategory = db.Column(db.String(100))                    # podkategória = hlavná téma úlohy
     incorrect_output = db.Column(db.Text)
+    concepts = db.Column(db.Text)                              # všetky koncepty úlohy, oddelené "|"
+    # False = otázka už nie je v final_dataset.csv (ostáva kvôli starým odpovediam, nevyberá sa)
+    active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
 
     answers = db.relationship("StudentAnswer", backref="question", lazy=True)
 
@@ -63,6 +66,8 @@ class StudentAnswer(db.Model):
     is_correct = db.Column(db.Boolean, nullable=False)
     test_type = db.Column(db.String, default="main")
     test_session = db.Column(db.String, nullable=True)
+    # čas odpovede (časová os vývoja znalostí); odpovede spred migrácie 0010 ho nemajú
+    answered_at = db.Column(db.DateTime, nullable=True, default=lambda: datetime.now(timezone.utc))
     # kontrola originality (services/integrity.py): podozrivé odoslania otázky + metriky poslednej odpovede
     integrity_json = db.Column(db.Text, nullable=True)
     integrity_flag = db.Column(db.Boolean, nullable=False, default=False)   # red flag

@@ -353,7 +353,7 @@ export default function Tasks() {
             </div>
             <pre id="input" className="test-input-plain" style={hidden}>{task ? (task.question.input_data || "") : ""}</pre>
             <p className="test-category" id="category" style={hidden}>
-              {task && <><strong>{tk("test.category")}:</strong> {category(task.question.category)}</>}
+              {task && <><strong>{tk("test.category")}:</strong> {category(task.question.category)}{task.question.subcategory ? ` › ${category(task.question.subcategory)}` : ""}</>}
             </p>
             <CodeEditor editorRef={editorRef} options={EDITOR_OPTIONS} onReady={(cm) => { guardRef.current = attach(cm); }} />
             <div className="ul-attempts" id="attempts-bar" aria-live="polite" style={hidden}>

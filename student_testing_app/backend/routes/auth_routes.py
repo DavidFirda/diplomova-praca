@@ -13,7 +13,7 @@ from models import db, Student, StudentAnswer, FeedbackResponse
 from services.settings import questionnaire_published, sections_state
 from services.mail_utils import send_email
 from services.test_flow import pretest_state
-from services import task_flow
+from services import knowledge, task_flow
 from services.rate_limiter import rate_limited as _rate_limited, retry_after as _retry_after
 
 auth_bp = Blueprint("auth", __name__)
@@ -255,60 +255,34 @@ def _materials_count():
     return CourseMaterial.query.filter(CourseMaterial.visible_to_students.is_(True)).count()
 
 
-### Štatistiky - výsledky predtestu podľa kategórií ###
+### Štatistiky: úspešnosť podľa kategórií/podkategórií a vývoj znalostí ###
 @auth_bp.route("/stats", methods=["GET"])
 @login_required
 def stats():
+    """
+    pretest  - stav a súhrn predtestu,
+    tasks    - súhrn úloh (hodnotenie zohľadňuje nápovedy, knowledge.HINT_CREDIT),
+    knowledge - úspešnosť celkovo / po kategóriách / po podkategóriách (predtest + testy + úlohy)
+               a časová os odhadu zvládnutia (services/knowledge.py).
+    """
     student_id = current_user.id
-
-    def by_category(test_type):
-        answers = StudentAnswer.query.filter_by(
-            student_id=student_id, test_type=test_type
-        ).all()
-        cats = {}
-        for a in answers:
-            cat = a.category or "Ostatné"
-            if cat not in cats:
-                cats[cat] = {"total": 0, "correct": 0}
-            cats[cat]["total"] += 1
-            if a.is_correct:
-                cats[cat]["correct"] += 1
-        result = []
-        for cat, v in sorted(cats.items()):
-            acc = round(v["correct"] / v["total"] * 100, 1) if v["total"] > 0 else 0.0
-            result.append({
-                "category": cat,
-                "total": v["total"],
-                "correct": v["correct"],
-                "accuracy": acc,
-            })
-        return result
-
-    pretest_cats = by_category("predtest")
-    main_cats = by_category("main")
-
-    # Celkové čísla predtestu
-    pretest_total = sum(c["total"] for c in pretest_cats)
-    pretest_correct = sum(c["correct"] for c in pretest_cats)
-    pretest_acc = round(pretest_correct / pretest_total * 100, 1) if pretest_total > 0 else 0.0
-
+    pt = pretest_state(student_id)
+    report = knowledge.knowledge_report(student_id)
+    pretest_total = sum(c["pretest"]["total"] for c in report["categories"])
+    pretest_correct = sum(c["pretest"]["correct"] for c in report["categories"])
     return jsonify({
         "pretest": {
-            "done": pretest_state(student_id)["done"],
+            "done": pt["done"],
+            "answered": pt["answered"],
+            "questions": pt["total"],
             "total": pretest_total,
             "correct": pretest_correct,
-            "accuracy": pretest_acc,
-            "categories": pretest_cats,
+            "accuracy": round(pretest_correct / pretest_total * 100, 1) if pretest_total else 0.0,
         },
-        "main": {
-            "categories": main_cats,
-        },
-        # Úlohy (samoštúdium): hodnotenie zohľadňuje nápovedy (task_flow.HINT_CREDIT)
-        "tasks": {
-            **task_flow.task_stats(student_id),
-            "categories": task_flow.task_category_stats(student_id),
-        },
+        "tasks": task_flow.task_stats(student_id),
+        "knowledge": report,
     }), 200
+
 
 @auth_bp.route("/change-password", methods=["POST"])
 @login_required

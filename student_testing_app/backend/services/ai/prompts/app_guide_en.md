@@ -31,7 +31,7 @@ An initial test that finds out the student's level in each topic (category). It 
 Adaptive tests – questions are chosen according to the student's performance. They can be taken repeatedly. Available after the pretest and only if the teacher enables them.
 
 ## Statistics (/analyza)
-Overview of results: number of correct answers, accuracy, percentile and pretest results per category.
+Overview of results from the pretest, tests and tasks: overall success rate, a "Knowledge over time" chart (estimated mastery of each category after each result; categories below 60 % are weak and the system gives more tasks from them) and success per category, expandable into subcategories. Task categories: General Concepts, Data Types, Functions, Object-Oriented Programming.
 
 ## Materials (/materialy)
 Lectures and books of the course to download – only those the teacher made available.
