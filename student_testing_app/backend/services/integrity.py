@@ -1,7 +1,7 @@
 # ============================================================
 # AdaptPy - KONTROLA ORIGINALITY odpovedí (Úlohy, predtest, hlavný test).
 #
-# Klient (frontend/js/core/originality.js) v editore:
+# Klient (frontend/src/lib/originality.jsx) v editore:
 #   - zakáže vkladanie (Ctrl+V, pravé tlačidlo, drag&drop) textu zvonku,
 #   - počíta, ako študent píše od posledného započítaného odoslania (úsek):
 #     napísané znaky, opravy (mazanie, undo), zablokované vloženia, rytmus kláves.

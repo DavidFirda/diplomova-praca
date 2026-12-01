@@ -13,43 +13,39 @@ from models import db
 load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FRONTEND_FOLDER = os.path.join(BASE_DIR, "../frontend")
-PAGES_FOLDER = os.path.join(FRONTEND_FOLDER, "pages")
+FRONTEND_FOLDER = os.path.join(BASE_DIR, "../frontend/dist")
 MIGRATIONS_DIR = os.path.join(BASE_DIR, "migrations")
 
-# Mapa "čistá URL" -> "súbor v pages/". Vďaka tomu vieme fyzicky
-# reorganizovať frontend (pages/js/css) bez toho, aby sa menili URL,
-# na ktoré appka odkazuje.
-PAGE_ROUTES = {
-    "": "index.html",
-    "login": "login.html",
-    "register": "register.html",
-    "forgot-password": "forgot-password.html",
-    "reset-password": "reset-password.html",
-    "change-password": "change-password.html",
-    "dashboard": "dashboard.html",
-    "profile": "profile.html",
-    "predtest": "predtest.html",
-    "hlavnytest": "hlavnytest.html",
-    "analyza": "analyza.html",
-    "feedback": "feedback.html",
-    "feedback-form": "feedback_form.html",
-    "feedback-visualization": "feedback_visualization.html",
-    "algorithm-comparison": "algorithm_comparison.html",
-    "admin-users": "admin_users.html",
-    "admin-feedback": "admin_feedback.html",
-    "cvicenia": "cvicenia.html",
-    "cvicenie": "cvicenie.html",
-    "admin-exercises": "admin_exercises.html",
-    "admin-tests": "admin_tests.html",
-    "admin-user-exercises": "admin_user_exercises.html",
-    "ulohy": "ulohy.html",
-    "admin-user-ulohy": "admin_user_ulohy.html",
-    "admin-user-tests": "admin_user_tests.html",
-    "admin-assistant": "admin_assistant.html",
-    "admin-materials": "admin_materials.html",
-    "materialy": "materialy.html",
-}
+PAGE_ROUTES = [
+    "",
+    "login",
+    "register",
+    "forgot-password",
+    "reset-password",
+    "change-password",
+    "dashboard",
+    "profile",
+    "predtest",
+    "hlavnytest",
+    "analyza",
+    "feedback",
+    "feedback-form",
+    "feedback-visualization",
+    "algorithm-comparison",
+    "admin-users",
+    "admin-feedback",
+    "cvicenia",
+    "cvicenie",
+    "admin-exercises",
+    "admin-tests",
+    "admin-user-exercises",
+    "ulohy",
+    "admin-user-ulohy",
+    "admin-user-tests",
+    "admin-assistant",
+    "admin-materials",
+    "materialy",
+]
 
 
 def _require_env(name, why):
@@ -149,14 +145,14 @@ def _register_frontend(app):
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return resp
 
-    for route_path, page_file in PAGE_ROUTES.items():
-        def _make_page_view(filename):
-            return lambda: send_from_directory(PAGES_FOLDER, filename)
+    def _index():
+        return _no_cache(send_from_directory(FRONTEND_FOLDER, "index.html"))
 
+    for route_path in PAGE_ROUTES:
         app.add_url_rule(
             f"/{route_path}",
             endpoint=f"page_{route_path or 'index'}",
-            view_func=_make_page_view(page_file),
+            view_func=_index,
         )
 
     @app.route("/config.js")
@@ -171,10 +167,6 @@ def _register_frontend(app):
     def serve_css(filename):
         return _no_cache(send_from_directory(os.path.join(FRONTEND_FOLDER, "css"), filename))
 
-    @app.route("/js/<path:filename>")
-    def serve_js(filename):
-        return _no_cache(send_from_directory(os.path.join(FRONTEND_FOLDER, "js"), filename))
-
     @app.route("/assets/<path:filename>")
     def serve_assets(filename):
         return send_from_directory(os.path.join(FRONTEND_FOLDER, "assets"), filename)
@@ -185,7 +177,7 @@ def _register_frontend(app):
 
     @app.errorhandler(404)
     def not_found(e):
-        return send_from_directory(PAGES_FOLDER, "index.html")
+        return _index()
 
 
 app = create_app()

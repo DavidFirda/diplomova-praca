@@ -71,10 +71,10 @@ Najdôležitejšie:
 
 ```
 diplomova-praca/
-├── student_testing_app/       # webová aplikácia (Flask + vanilla JS)
+├── student_testing_app/       # webová aplikácia (Flask + React)
 │   ├── backend/               # server (Flask API, modely, algoritmy)
 │   │   └── README.md          # dokumentácia backendu
-│   ├── frontend/              # klient (HTML/CSS/JS)
+│   ├── frontend/              # klient (React + Vite)
 │   │   └── README.md          # dokumentácia frontendu
 │   ├── docker-compose.yml
 │   ├── Dockerfile
@@ -96,7 +96,7 @@ Podrobná dokumentácia:
 ## Technológie
 
 - **Backend:** Python 3.12, Flask, SQLAlchemy, Postgres
-- **Frontend:** HTML, CSS, vanilla JavaScript (bez frameworku)
+- **Frontend:** React (Vite, React Router), CSS
 - **Algoritmy:** Q-learning, POMDP (výber úloh)
 - **Nasadenie:** Docker, docker-compose
 

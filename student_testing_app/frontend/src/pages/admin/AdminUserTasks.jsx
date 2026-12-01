@@ -1,0 +1,235 @@
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import AppShell from "../../components/AppShell";
+import Link from "../../components/Link";
+import OrigFlag, { OrigChip } from "../../components/OrigFlag";
+import { useI18n } from "../../lib/i18n";
+import { useTitle } from "../../lib/hooks";
+import { go } from "../../lib/nav";
+import { Chip, SaveButton, StudentHead, useOpenState } from "./shared";
+
+function when(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.endsWith("Z") || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+  return isNaN(d) ? iso : d.toLocaleString();
+}
+
+async function call(path, method, body) {
+  const r = await fetch(`/api/admin/ulohy/${path}`, {
+    method, credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401 || r.status === 403) { go("/dashboard"); return null; }
+  return r;
+}
+
+function eventSummary(e) {
+  const p = e.payload || {};
+  switch (e.type) {
+    case "agent_message": return `${p.role === "agent" ? "AI:" : "Student:"} ${p.text || ""}`;
+    case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
+    case "submission_rejected": return p.reason || "";
+    case "pomdp_update": return `reward ${p.reward} (${p.observation_correct ? "správne" : "nesprávne"}${p.failed_task ? ", 5 chýb" : ""})`;
+    case "task_assigned": return `${p.category || ""} (${p.selection || ""})`;
+    case "task_finished": return `${p.status}, pokusov ${p.attempts_used}`;
+    case "integrity_flagged": return `⚑ #${p.attempt_no}: ${(p.reasons || []).join(", ")} → ${p.confirmation || ""}`;
+    case "integrity_confirmation_required": return `⚑ ${(p.reasons || []).join(", ")}`;
+    default: return Object.keys(p).length ? JSON.stringify(p) : "";
+  }
+}
+
+function StatusBadge({ a }) {
+  const { tr } = useI18n();
+  if (a.status === "solved") {
+    const txt = tr("adminUL.solvedOn", "vyriešená na {n}. pokus").replace("{n}", a.solved_on_attempt);
+    return <span className="ex-badge ex-badge--done">{`✓ ${txt}`}</span>;
+  }
+  if (a.status === "failed") return <span className="ex-badge ex-badge--fail">{`✕ ${tr("adminUL.failed", "Nevyriešená")}`}</span>;
+  if (a.status === "void") return <span className="ex-badge ex-badge--locked">{tr("adminUL.void", "Zrušená")}</span>;
+  return <span className="ex-badge ex-badge--progress">{tr("adminUL.open", "Rozpracovaná")}</span>;
+}
+
+function Attempt({ tAttempt, reload }) {
+  const { tr } = useI18n();
+  const codeRef = useRef(null);
+  const correctRef = useRef(null);
+  const x = tAttempt;
+  return (
+    <div className={`admin-answer ul-attempt ${x.is_correct ? "ul-attempt--ok" : "ul-attempt--bad"} ${x.integrity && x.integrity.active ? "orig-has-flag" : ""}`} data-attempt={x.id}>
+      <div className="admin-answer__head">
+        <span><strong>{`${tr("adminUL.attempt", "Pokus")} ${x.attempt_no}/5`}</strong>
+          {" "}
+          <span className="admin-muted">{` · ${when(x.created_at)}`}</span></span>
+        <label className="admin-check">
+          <input type="checkbox" defaultChecked={x.is_correct} ref={correctRef} />
+          <span>{tr("adminUL.correct", "Správne")}</span>
+        </label>
+      </div>
+      <OrigFlag integrity={x.integrity} id={x.id} after={reload} onPatch={async (id, dismissed) => {
+        const r = await call(`attempts/${id}`, "PATCH", { flag_dismissed: dismissed });
+        return !!(r && r.ok);
+      }} />
+      <textarea className="admin-answer__code" rows={4} defaultValue={x.code == null ? "" : x.code} ref={codeRef}></textarea>
+      {(x.student_output || "").trim() && (
+        <>
+          <div className="ux-cell__answer-label">{tr("adminUL.output", "Výstup")}</div>
+          <pre className="ux-code">{x.student_output}</pre>
+        </>
+      )}
+      {x.feedback && x.feedback.message && (
+        <div className="ul-admin-fb"><b>{tr("adminUL.feedback", "Spätná väzba")}:</b> {x.feedback.message}</div>
+      )}
+      <div className="admin-answer__actions" style={{ marginTop: "8px" }}>
+        <SaveButton label={tr("adminUL.save", "Uložiť")} after={reload} onSave={async () => {
+          const r = await call(`attempts/${x.id}`, "PATCH", { code: codeRef.current.value, is_correct: correctRef.current.checked });
+          return !!(r && r.ok);
+        }} />
+      </div>
+    </div>
+  );
+}
+
+function Assignment({ a, idx, details, version, reload }) {
+  const { tr } = useI18n();
+  const closed = a.status === "solved" || a.status === "failed";
+  const key = `as-${a.id}`;
+  const evKey = `ev-${a.id}`;
+  return (
+    <div className="ux-ex" data-assignment={a.id}>
+      <div className="ux-ex__top">
+        <div className="ux-ex__num">{idx + 1}</div>
+        <div className="ux-ex__main">
+          <div className="ux-ex__title">{`Q#${a.question_id} · ${a.category}`}</div>
+          <div className="inv-stats" style={{ margin: 0 }}>
+            <Chip label={tr("adminUL.attemptsUsed", "pokusov")} value={`${a.attempts_used}/5`} />
+            <Chip label={tr("adminUL.hints", "nápovedy")} value={`${a.hints_used}/3`} />
+            {a.credit != null && <Chip label={tr("adminUL.credit", "hodnotenie")} value={`${Math.round(a.credit * 100)} %`} />}
+            {a.agent_opened && <span className="inv-chip"> {tr("adminUL.agentOpened", "asistent otvorený")}</span>}
+            {a.solution_shown && <span className="inv-chip">{tr("adminUL.solutionShown", "riešenie ukázané")}</span>}
+            {a.reward != null && <Chip label={tr("adminUL.reward", "odmena POMDP")} value={a.reward} />}
+            <OrigChip count={a.active_flags} />
+          </div>
+        </div>
+        <div className="ux-ex__badge"><StatusBadge a={a} /></div>
+      </div>
+      <details className="ux-ex__answers" data-key={key} {...details(key)}>
+        <summary>{`${tr("adminUL.attempt", "Pokus")} (${a.attempts.length})`}</summary>
+        <details className="ux-cell__prompt" style={{ margin: "6px 0 10px" }}>
+          <summary>{tr("adminUL.instruction", "Zadanie a riešenie")}</summary>
+          <pre className="ux-code ux-code--muted">{`${a.instruction == null ? "" : a.instruction}\n\nInput: ${a.input_data == null ? "" : a.input_data}`}</pre>
+          <div className="ux-cell__answer-label">{tr("adminUL.solution", "Správne riešenie")}</div>
+          <pre className="ux-code">{a.solution_code}</pre>
+        </details>
+        <div className="ux-cells">
+          {a.attempts.length
+            ? a.attempts.map((x) => <Attempt key={`${x.id}-${version}`} tAttempt={x} reload={reload} />)
+            : <p className="admin-muted">{tr("adminUL.noAttempts", "Zatiaľ žiadne pokusy.")}</p>}
+        </div>
+        <div className="admin-answer__actions" style={{ marginTop: "12px", flexWrap: "wrap" }}>
+          {closed && (
+            <label className="admin-check">
+              <input type="checkbox" key={`tc-${version}`} defaultChecked={a.is_correct} onChange={async (e) => {
+                const r = await call(`assignments/${a.id}`, "PATCH", { is_correct: e.target.checked });
+                if (r && r.ok) reload();
+              }} />
+              <span>{tr("adminUL.taskCorrect", "Úloha vyriešená")}</span>
+            </label>
+          )}
+          <button className="btn btn--danger-outline btn--sm" onClick={async () => {
+            if (!confirm(tr("adminUL.confirmDelTask", "Vymazať túto úlohu a jej pokusy?"))) return;
+            const r = await call(`assignments/${a.id}`, "DELETE");
+            if (r && r.ok) reload();
+          }}>{tr("adminUL.delTask", "Vymazať úlohu")}</button>
+        </div>
+      </details>
+      {a.events.length > 0 && (
+        <details className="ux-ex__answers" data-key={evKey} {...details(evKey)}>
+          <summary>{`${tr("adminUL.events", "Log interakcií")} (${a.events.length})`}</summary>
+          <div className="admin-table-wrap"><table className="admin-table ul-admin-events"><tbody>
+            {a.events.map((e, i) => (
+              <tr key={i}>
+                <td className="admin-muted" style={{ whiteSpace: "nowrap" }}>{when(e.created_at)}</td>
+                <td><code>{e.type}</code></td><td>{eventSummary(e)}</td>
+              </tr>
+            ))}
+          </tbody></table></div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export default function AdminUserTasks() {
+  const { t, tr } = useI18n();
+  useTitle("AdaptPy – Úlohy používateľa");
+  const [params] = useSearchParams();
+  const uid = params.get("uid");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [version, setVersion] = useState(0);
+  const details = useOpenState();
+
+  async function load() {
+    if (!uid) { setError(tr("adminUL.noUser", "Chýba používateľ.")); return; }
+    try {
+      const r = await call(`user/${encodeURIComponent(uid)}`, "GET");
+      if (!r) return;
+      if (!r.ok) { setError(tr("adminUL.error", "Načítanie zlyhalo.")); return; }
+      setData(await r.json());
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(tr("adminUL.error", "Načítanie zlyhalo."));
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  let content;
+  if (error) content = <div className="ex-empty">{error}</div>;
+  else if (!data) content = <div className="ex-empty">{t("adminUL.loading")}</div>;
+  else {
+    const list = data.assignments || [];
+    const s = data.summary;
+    const avg = s.avg_attempts_to_solve == null ? "–" : s.avg_attempts_to_solve;
+    content = (
+      <>
+        <StudentHead s={data.student || {}} style={{ justifyContent: "space-between", flexWrap: "wrap" }}
+          innerStyle={{ display: "flex", alignItems: "center", gap: "14px" }}>
+          {list.length > 0 && (
+            <button className="btn btn--danger-outline btn--sm" id="del-all" onClick={async () => {
+              if (!confirm(tr("adminUL.confirmDelAll", "Vymazať všetky úlohy používateľa?"))) return;
+              const r = await call(`user/${uid}`, "DELETE");
+              if (r && r.ok) load();
+            }}>{tr("adminUL.delAll", "Vymazať všetky úlohy")}</button>
+          )}
+        </StudentHead>
+        <div className="card ul-admin-summary">
+          <div className="inv-stats">
+            <Chip label={tr("adminUL.sTotal", "Dokončené úlohy")} value={s.total} />
+            <Chip label={tr("adminUL.sSolved", "Vyriešené")} value={s.solved} />
+            <Chip label={tr("adminUL.sFailed", "Nevyriešené")} value={s.failed} />
+            <Chip label={tr("adminUL.sFirst", "Na 1. pokus")} value={s.solved_first_try} />
+            <Chip label={tr("adminUL.sAvg", "Priem. pokusov do vyriešenia")} value={avg} />
+            <Chip label={tr("adminUL.sAttempts", "Pokusov spolu")} value={s.total_attempts} />
+            <Chip label={tr("adminUL.sReward", "Súčet odmien POMDP")} value={s.total_reward} />
+          </div>
+        </div>
+        {list.length
+          ? <div className="ux-list">{list.map((a, i) => <Assignment key={a.id} a={a} idx={i} details={details} version={version} reload={load} />)}</div>
+          : <div className="ex-empty">{tr("adminUL.empty", "Používateľ zatiaľ nemá žiadne úlohy.")}</div>}
+      </>
+    );
+  }
+
+  return (
+    <AppShell
+      active="admin-users"
+      greeting={<><h1>{t("adminUL.title")}</h1><p><Link href="/admin-users">{t("adminUL.back")}</Link></p></>}
+    >
+      <div id="ul-content">{content}</div>
+    </AppShell>
+  );
+}

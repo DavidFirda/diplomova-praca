@@ -1,0 +1,178 @@
+/* ============================================================
+   Test stránky (predtest, hlavný test, úlohy) + editor kódu
+   ============================================================ */
+.test-card {
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: clamp(18px, 3.5vw, 28px);
+  box-shadow: var(--shadow-sm);
+}
+.test-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-bottom: 14px;
+}
+.test-header__label { font-weight: 600; color: var(--text-muted); font-size: 0.875rem; }
+.test-counter {
+  padding: 3px 10px; border-radius: var(--radius-full);
+  background: var(--fill); color: var(--text);
+  font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.test-instruction {
+  color: var(--text); font-family: var(--font-display);
+  font-size: 1.1875rem; font-weight: 600; line-height: 1.45; letter-spacing: -0.01em;
+  margin: 0 0 20px; text-align: left;
+}
+.test-input-row {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+}
+.test-input-row strong { color: var(--text-muted); font-size: 0.8125rem; font-weight: 600; }
+.test-input-plain {
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius);
+  padding: 11px 14px; margin: 0 0 14px;
+  color: var(--text); font-family: var(--font-mono); font-size: 0.9375rem;
+  white-space: pre-wrap; word-break: break-word; text-align: left;
+}
+.test-category {
+  color: var(--text-muted); font-size: 0.875rem; margin: 0 0 16px; text-align: left;
+}
+.test-category strong { color: var(--text-muted); font-weight: 600; }
+
+/* Info tooltip */
+.test-tooltip { position: relative; display: inline-flex; }
+.test-tooltip__icon {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--fill); border: 0;
+  color: var(--text-muted); font-size: 0.6875rem; font-weight: 700; font-style: normal;
+  display: grid; place-items: center; cursor: help;
+}
+.test-tooltip__text {
+  visibility: hidden; opacity: 0;
+  position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+  width: min(280px, 80vw); padding: 10px 12px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--card-border); border-radius: var(--radius);
+  box-shadow: var(--shadow-md); font-size: 0.8125rem; font-weight: 400; line-height: 1.5;
+  z-index: 20; transition: opacity var(--transition), visibility var(--transition);
+  text-align: left;
+}
+.test-tooltip:hover .test-tooltip__text,
+.test-tooltip:focus-within .test-tooltip__text { visibility: visible; opacity: 1; }
+
+/* ---------- CodeMirror - zladený s témou (farby ako v Xcode) ---------- */
+.test-card .CodeMirror {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  height: auto; min-height: 200px;
+  font-family: var(--font-mono); font-size: 0.875rem; line-height: 1.6;
+  margin-bottom: 14px;
+}
+.test-card .CodeMirror-focused { border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent); }
+.CodeMirror {
+  background: var(--field) !important;
+  color: var(--text) !important;
+  font-family: var(--font-mono);
+}
+.CodeMirror-lines { padding: 10px 0 !important; }
+.CodeMirror-gutters {
+  background: var(--field) !important;
+  border-right: 0 !important;
+}
+.CodeMirror-linenumber { color: var(--text-faint) !important; padding: 0 10px 0 6px !important; }
+.CodeMirror-cursor { border-left: 2px solid var(--primary) !important; }
+.CodeMirror-selected, .CodeMirror-focused .CodeMirror-selected { background: color-mix(in srgb, var(--primary) 18%, transparent) !important; }
+.CodeMirror-activeline-background { background: var(--surface-2) !important; }
+.CodeMirror-line { color: var(--text); }
+.CodeMirror-matchingbracket { color: inherit !important; background: color-mix(in srgb, var(--primary) 16%, transparent); outline: none; }
+
+/* scrollbar - decentný */
+.CodeMirror-scroll { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.CodeMirror-scrollbar-filler,
+.CodeMirror-gutter-filler { background: transparent !important; }
+.CodeMirror-hscrollbar,
+.CodeMirror-vscrollbar { background: transparent !important; outline: none !important; }
+.CodeMirror-hscrollbar::-webkit-scrollbar { height: 8px; }
+.CodeMirror-vscrollbar::-webkit-scrollbar { width: 8px; }
+.CodeMirror-hscrollbar::-webkit-scrollbar-track,
+.CodeMirror-vscrollbar::-webkit-scrollbar-track,
+.CodeMirror ::-webkit-scrollbar-track { background: transparent !important; }
+.CodeMirror-hscrollbar::-webkit-scrollbar-thumb,
+.CodeMirror-vscrollbar::-webkit-scrollbar-thumb,
+.CodeMirror ::-webkit-scrollbar-thumb {
+  background: var(--border-strong) !important;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.CodeMirror ::-webkit-scrollbar { height: 8px; width: 8px; }
+
+/* Python - svetlá téma (Xcode "Default Light") */
+.cm-s-default .cm-keyword { color: #9b2393 !important; font-weight: 600; }
+.cm-s-default .cm-def { color: #0f68a0 !important; }
+.cm-s-default .cm-builtin { color: #3900a0 !important; }
+.cm-s-default .cm-variable { color: var(--text) !important; }
+.cm-s-default .cm-variable-2 { color: #326d74 !important; }
+.cm-s-default .cm-property { color: #326d74 !important; }
+.cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: #c41a16 !important; }
+.cm-s-default .cm-number { color: #1c00cf !important; }
+.cm-s-default .cm-comment { color: #5d6c79 !important; font-style: italic; }
+.cm-s-default .cm-operator, .cm-s-default .cm-punctuation { color: var(--text) !important; }
+.cm-s-default .cm-meta { color: #643820 !important; }
+.cm-s-default .cm-atom { color: #9b2393 !important; }
+
+/* Python - tmavá téma (Xcode "Default Dark") */
+:root[data-theme="dark"] .cm-keyword { color: #fc5fa3 !important; font-weight: 600; }
+:root[data-theme="dark"] .cm-def { color: #6bdfff !important; }
+:root[data-theme="dark"] .cm-builtin { color: #d0a8ff !important; }
+:root[data-theme="dark"] .cm-variable { color: var(--text) !important; }
+:root[data-theme="dark"] .cm-variable-2 { color: #67b7a4 !important; }
+:root[data-theme="dark"] .cm-property { color: #67b7a4 !important; }
+:root[data-theme="dark"] .cm-string, :root[data-theme="dark"] .cm-string-2 { color: #fc6a5d !important; }
+:root[data-theme="dark"] .cm-number { color: #d0bf69 !important; }
+:root[data-theme="dark"] .cm-comment { color: #7f8c98 !important; font-style: italic; }
+:root[data-theme="dark"] .cm-operator,
+:root[data-theme="dark"] .cm-punctuation { color: var(--text) !important; }
+:root[data-theme="dark"] .cm-meta { color: #fd8f3f !important; }
+:root[data-theme="dark"] .cm-atom { color: #fc5fa3 !important; }
+
+/* ---------- Výstup a riešenie ---------- */
+.test-output {
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius);
+  padding: 11px 14px; margin: 0 0 14px;
+  color: var(--text); font-family: var(--font-mono); font-size: 0.875rem;
+  white-space: pre-wrap; word-break: break-word; overflow-x: auto;
+  text-align: left; min-height: 0;
+}
+.test-output::before {
+  content: "Výstup"; display: block; margin-bottom: 4px;
+  font-family: var(--font); font-size: 0.75rem; font-weight: 600; color: var(--text-muted);
+}
+:root[lang="en"] .test-output::before { content: "Output"; }
+.test-output:empty { display: none; }
+.test-solution { text-align: left; margin-bottom: 16px; }
+.test-solution h3 { font-size: 0.9375rem; font-weight: 600; margin-bottom: 8px; color: var(--success); }
+.test-solution pre {
+  background: var(--success-soft);
+  border: 0;
+  border-radius: var(--radius);
+  padding: 12px 14px; color: var(--text);
+  font-family: var(--font-mono); font-size: 0.875rem;
+  white-space: pre-wrap; word-break: break-word; text-align: left; margin: 0;
+}
+.test-result {
+  margin: 14px 0 0; text-align: center; font-weight: 600;
+  color: var(--text); font-size: 0.9375rem;
+  padding: 0 10px; line-height: 1.5;
+}
+.test-result:empty { display: none; }
+.test-result--correct { color: var(--success); }
+.test-result--wrong { color: var(--danger); }
+.test-result--info { color: var(--warning); }
+
+/* tlačidlá pod editorom (JS ich prepína cez display:inline-block) */
+.test-card > button { width: 100%; }
+.test-card > button + button { margin-top: 10px; }
