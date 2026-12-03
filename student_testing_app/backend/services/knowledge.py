@@ -171,9 +171,8 @@ def knowledge_report(student_id):
     for cat in CATEGORIES:
         sub_rows = [
             {"subcategory": sub, "available": counts.get((cat, sub), 0), **_public(subs[cat][sub])}
+            # všetky podkategórie taxonómie - aj bez úloh v datasete (pri Úlohách sa vygenerujú)
             for sub in SUBCATEGORIES[cat]
-            # podkategórie bez úloh v datasete (napr. Rekurzia) sa nezobrazujú
-            if counts.get((cat, sub), 0) or subs[cat][sub]["items"]
         ]
         categories.append({
             "category": cat,

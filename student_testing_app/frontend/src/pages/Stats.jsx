@@ -228,9 +228,6 @@ export default function Stats() {
             {showTrend
               ? <TrendChart knowledge={k} />
               : <div className="stats-note">{tr("stats.trendEmpty", "Graf sa zobrazí po aspoň dvoch výsledkoch.")}</div>}
-            <div className="stats-note">
-              {tr("stats.trendNote", "").replace("{t}", k.weak_threshold)}
-            </div>
           </div>
         )}
 
