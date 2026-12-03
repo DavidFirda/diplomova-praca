@@ -19,14 +19,16 @@
 #
 # Úloha, ktorú študent už dostal (predtest, test, úloha), sa mu znova nepoloží.
 # ============================================================
+import json
 import random
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
-from models import db, Question, StudentAnswer
+from models import db, AppSetting, Question, StudentAnswer
 from models_ulohy import TaskAssignment, TaskAttempt
 from services import knowledge, mistakes
-from taxonomy import CATEGORIES, SUBCATEGORIES
+from taxonomy import CATEGORIES, CATEGORY_OF, SUBCATEGORIES
 
 PROFILE_TASKS = 5           # typ chyby sa určuje z posledných N úloh podkategórie (kategórie)
 OVERCOME_STREAK = 2         # N posledných úloh na prvý pokus bez nápovedy = chyba prekonaná
@@ -42,11 +44,59 @@ class Plan:
     question: Question = None           # nájdená úloha z DB
     level: str = None                   # ako sa úloha našla (do logu)
     draws: dict = field(default_factory=dict)              # θ podkategórií (do logu)
+    forced: bool = False                # admin nastavil "ďalšia úloha sa vygeneruje"
 
     def log(self):
-        return {"category": self.category, "subcategory": self.subcategory,
-                "mistake": self.mistake, "selection": self.level,
-                "subcategory_draws": {k: round(v, 3) for k, v in self.draws.items()}}
+        out = {"category": self.category, "subcategory": self.subcategory,
+               "mistake": self.mistake, "selection": self.level,
+               "subcategory_draws": {k: round(v, 3) for k, v in self.draws.items()}}
+        if self.forced:
+            out["forced"] = True
+        return out
+
+
+# ------------------------------------------------------------
+# Admin: "ďalšia úloha študenta sa vygeneruje" (jednorazovo, napr. na otestovanie modelu)
+# Uložené v app_settings (zdieľané workermi); zmaže sa pri ďalšej pridelenej úlohe.
+# ------------------------------------------------------------
+def _force_key(student_id):
+    return f"taskgen_force_{int(student_id)}"
+
+
+def forced_generation(student_id):
+    """None alebo {"subcategory": str|None, "by": admin_id, "at": iso}."""
+    row = db.session.get(AppSetting, _force_key(student_id))
+    if row is None or not row.value:
+        return None
+    try:
+        data = json.loads(row.value)
+    except ValueError:
+        return None
+    if data.get("subcategory") not in CATEGORY_OF:
+        data["subcategory"] = None
+    return data
+
+
+def set_forced_generation(student_id, subcategory=None, admin_id=None):
+    """Nastaví príznak (commitne). subcategory=None -> kategóriu vyberie POMDP, podkategóriu úspešnosť."""
+    key = _force_key(student_id)
+    value = json.dumps({"subcategory": subcategory if subcategory in CATEGORY_OF else None,
+                        "by": admin_id, "at": datetime.now(timezone.utc).isoformat()})
+    row = db.session.get(AppSetting, key)
+    if row is None:
+        db.session.add(AppSetting(key=key, value=value))
+    else:
+        row.value = value
+    db.session.commit()
+
+
+def clear_forced_generation(student_id):
+    """Zmaže príznak (bez commitu - zapíše sa spolu s pridelenou úlohou)."""
+    row = db.session.get(AppSetting, _force_key(student_id))
+    if row is not None:
+        db.session.delete(row)
+        return True
+    return False
 
 
 # ------------------------------------------------------------
@@ -140,13 +190,18 @@ def mistake_profile(student_id, category, subcategory):
 # ------------------------------------------------------------
 # 1-4. Plán ďalšej úlohy
 # ------------------------------------------------------------
-def plan(student_id, category, seen, can_generate, rng=random):
+def plan(student_id, category, seen, can_generate, rng=random, force=None):
     """
     Plán pre kategóriu od POMDP. Ak plan.question je None a can_generate, treba úlohu
     vygenerovať (services/task_generator.py); ak generovanie zlyhá, fallback().
+    force = príznak od admina (forced_generation): úloha z DB sa nehľadá, rovno sa generuje;
+    ak má podkategóriu, použije sa tá (kategóriu z nej určí volajúci).
     """
     subs = SUBCATEGORIES.get(category, [])
-    if can_generate:
+    forced_sub = (force or {}).get("subcategory")
+    if force and can_generate and forced_sub in subs:
+        candidates = [forced_sub]
+    elif can_generate:
         candidates = list(subs)          # aj podkategórie bez úloh v datasete - vygenerujú sa
     else:
         candidates = [s for s in subs if _unseen(seen, category=category, subcategory=s).first()]
@@ -155,7 +210,10 @@ def plan(student_id, category, seen, can_generate, rng=random):
 
     sub, draws = choose_subcategory(student_id, category, candidates, rng)
     kind, examples = mistake_profile(student_id, category, sub)
-    p = Plan(category=category, subcategory=sub, mistake=kind, mistake_examples=examples, draws=draws)
+    p = Plan(category=category, subcategory=sub, mistake=kind, mistake_examples=examples, draws=draws,
+             forced=bool(force) and can_generate)
+    if p.forced:
+        return p                         # question=None -> vygeneruje sa
 
     if kind:
         p.question = _random(_unseen(seen, category=category, subcategory=sub, mistake_type=kind))

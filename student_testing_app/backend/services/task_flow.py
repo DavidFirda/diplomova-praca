@@ -34,7 +34,7 @@ from services.task_feedback import build_feedback, feedback_payload
 from services.task_log import log_event
 from services.task_text import normalize_lang, tt
 from services.test_flow import get_question, lock_student, question_payload
-from taxonomy import CATEGORIES
+from taxonomy import CATEGORIES, CATEGORY_OF
 from services.i18n import L
 
 MAX_ATTEMPTS = 5            # po 5 nesprávnych pokusoch je úloha nesprávna a ukáže sa riešenie
@@ -91,9 +91,12 @@ def start_task(student_id):
         student_id=int(student_id), categories=CATEGORIES, history=pomdp_history(student_id),
     )
     category = selector.choose_category()      # 1. kategória = akcia POMDP
+    force = task_selection.forced_generation(student_id)   # admin: "ďalšia úloha sa vygeneruje"
+    if force and force.get("subcategory"):
+        category = CATEGORY_OF[force["subcategory"]]
     seen = task_selection.seen_question_ids(student_id)
     can_generate = task_generator.enabled()
-    plan = task_selection.plan(student_id, category, seen, can_generate)   # 2.-4.
+    plan = task_selection.plan(student_id, category, seen, can_generate, force=force)   # 2.-4.
 
     generation = None
     if plan.question is None and plan.subcategory and can_generate:
@@ -113,6 +116,8 @@ def start_task(student_id):
         return None, False
 
     question = plan.question
+    if force:
+        task_selection.clear_forced_generation(student_id)   # jednorazové (zapíše sa s úlohou)
     assignment = TaskAssignment(
         student_id=student_id, question_id=question.id,
         category=question.category, strategy="pomdp",

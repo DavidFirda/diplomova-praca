@@ -125,6 +125,11 @@ má štyri kroky:
    *Generovanie úloh*). Ak generovanie nejde (vypnuté, model nedostupný, úloha neprešla
    kontrolou), použije sa nevidená úloha podkategórie → kategórie → inej kategórie.
 
+Admin môže na stránke `/admin-user-ulohy?uid=<id>` nastaviť, že **ďalšia úloha študenta sa
+vygeneruje** (jednorazovo, voliteľne v zvolenej podkategórii) - úloha z DB sa vtedy nehľadá.
+Príznak je v `app_settings` (`taskgen_force_<id>`) a zmaže sa pri ďalšej pridelenej úlohe;
+v logu je `task_assigned.forced = true`.
+
 Študent **nikdy nedostane tú istú úlohu dvakrát** (kontrola cez `task_assignments`).
 Vygenerovaná úloha sa uloží do `questions` (`source = "generated"`, ID od 900001) aj do CSV,
 takže ďalší študenti ju dostanú z DB bez volania modelu. Každý výber sa loguje ako udalosť

@@ -31,7 +31,7 @@ function eventSummary(e) {
     case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
     case "submission_rejected": return p.reason || "";
     case "pomdp_update": return `${tr("adminUL.reward", "odmena POMDP")} ${p.reward} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""})`;
-    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""})`;
+    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""}${p.forced ? `, ${tr("adminUL.next.forcedLog", "generovanie nastavil admin")}` : ""})`;
     case "task_generated": return `${tr("adminUL.generatedOk", "model vytvoril úlohu")} Q#${p.question_id} (${p.model || ""}, ${(p.attempts || []).length}× , ${tr("adminUL.questionMistake", "chyba v úlohe")}: ${p.mistake_type || "–"})`;
     case "task_generation_failed": return `${tr("adminUL.generatedFail", "generovanie zlyhalo")}: ${p.error || ""} ${((p.attempts || []).slice(-1)[0] || {}).problems ? JSON.stringify(((p.attempts || []).slice(-1)[0]).problems) : ""}`;
     case "task_finished": return `${tr(`adminUL.status.${p.status}`, p.status)}, ${tr("adminUL.attemptsUsed", "pokusov")} ${p.attempts_used}`;
@@ -166,6 +166,71 @@ function Assignment({ a, idx, details, version, reload }) {
   );
 }
 
+// Admin: ďalšia úloha študenta sa nevyberie z DB, ale vygeneruje modelom (jednorazovo).
+function NextTaskCard({ uid, state, reload }) {
+  const { tr } = useI18n();
+  const [sub, setSub] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  if (!state) return null;
+  const forced = state.forced;
+
+  async function send(method) {
+    setBusy(true); setMsg("");
+    const r = await call(`user/${encodeURIComponent(uid)}/generate-next`, method,
+      method === "POST" ? { subcategory: sub || null } : undefined);
+    setBusy(false);
+    if (!r) return;
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      setMsg(d.error || tr("adminUL.error", "Načítanie zlyhalo."));
+      return;
+    }
+    reload();
+  }
+
+  return (
+    <div className="card ul-admin-next">
+      <div className="ul-admin-next__title">{tr("adminUL.next.title", "Ďalšia úloha")}</div>
+      {!state.generation_enabled ? (
+        <div className="admin-muted">{tr("adminUL.next.disabled", "Generovanie je vypnuté (AI asistent alebo AI_TASKGEN), úlohy sa vyberajú len z databázy.")}</div>
+      ) : forced ? (
+        <div className="ul-admin-next__row">
+          <span className="ul-generated">
+            {`${tr("adminUL.next.forcedOn", "Ďalšia úloha sa vygeneruje")}: ${forced.subcategory
+              ? `${category(state.taxonomy.find(([, subs]) => subs.includes(forced.subcategory))?.[0] || "")} › ${category(forced.subcategory)}`
+              : tr("adminUL.next.auto", "kategória podľa POMDP, podkategória podľa úspešnosti")}`}
+          </span>
+          <button className="btn btn--secondary btn--sm" disabled={busy} onClick={() => send("DELETE")}>
+            {tr("adminUL.next.cancel", "Zrušiť")}
+          </button>
+        </div>
+      ) : (
+        <div className="ul-admin-next__row">
+          <select value={sub} onChange={(e) => setSub(e.target.value)} aria-label={tr("adminUL.next.subcategory", "Podkategória")}>
+            <option value="">{tr("adminUL.next.auto", "kategória podľa POMDP, podkategória podľa úspešnosti")}</option>
+            {state.taxonomy.map(([cat, subs]) => (
+              <optgroup key={cat} label={category(cat)}>
+                {subs.map((x) => <option key={x} value={x}>{category(x)}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <button className="btn btn--sm" disabled={busy} onClick={() => send("POST")}>
+            {tr("adminUL.next.button", "Vygenerovať ďalšiu úlohu")}
+          </button>
+        </div>
+      )}
+      {state.generation_enabled && (
+        <div className="admin-muted ul-admin-next__note">
+          {tr("adminUL.next.note", "Platí jednorazovo: keď študent klikne na ďalšiu úlohu, nevyberie sa z databázy, ale vygeneruje ju model (podľa jeho chýb). Ak generovanie zlyhá, dostane úlohu z databázy; výsledok je v logu úlohy.")}
+          {state.open_task && ` ${tr("adminUL.next.openTask", "Študent má rozpracovanú úlohu – nastavenie sa použije až pri ďalšej (rozpracovanú môžeš vymazať).")}`}
+        </div>
+      )}
+      {msg && <div className="ul-admin-next__error">{msg}</div>}
+    </div>
+  );
+}
+
 export default function AdminUserTasks() {
   const { t, tr } = useI18n();
   useTitle("title.adminUserTasks");
@@ -212,6 +277,7 @@ export default function AdminUserTasks() {
             }}>{tr("adminUL.delAll", "Vymazať všetky úlohy")}</button>
           )}
         </StudentHead>
+        <NextTaskCard uid={uid} state={data.next_task} reload={load} />
         <div className="card ul-admin-summary">
           <div className="inv-stats">
             <Chip label={tr("adminUL.sTotal", "Dokončené úlohy")} value={s.total} />

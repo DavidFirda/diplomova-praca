@@ -19,7 +19,8 @@ from services.task_feedback import feedback_message
 from services import task_flow
 from services.task_log import log_event
 from services.i18n import L, current_lang
-from services import mistakes
+from services import mistakes, task_generator, task_selection
+from taxonomy import TAXONOMY, CATEGORY_OF
 
 admin_ulohy_bp = Blueprint("admin_ulohy", __name__)
 
@@ -121,12 +122,49 @@ def user_ulohy(user_id):
     return jsonify({
         "student": {"id": student.id, "name": student.name, "surname": student.surname,
                     "login": student.login, "email": student.email},
+        "next_task": _next_task_state(user_id, assignments),
         "summary": summary_for(assignments),
         "assignments": [
             _assignment_dict(a, questions.get(a.question_id), attempts.get(a.id, []), events.get(a.id, []))
             for a in assignments
         ],
     })
+
+
+# ---------- Ďalšia úloha sa vygeneruje (jednorazovo, napr. na otestovanie modelu) ----------
+def _next_task_state(user_id, assignments=None):
+    if assignments is None:
+        assignments = TaskAssignment.query.filter_by(student_id=user_id).all()
+    return {
+        "forced": task_selection.forced_generation(user_id),
+        "generation_enabled": task_generator.enabled(),
+        "open_task": any(a.status == "open" for a in assignments),
+        "taxonomy": [[cat, list(subs)] for cat, subs in TAXONOMY],
+    }
+
+
+@admin_ulohy_bp.route("/user/<int:user_id>/generate-next", methods=["POST"])
+@admin_required
+def force_generate_next(user_id):
+    """Ďalšia úloha študenta sa nevyberie z DB, ale vygeneruje (voliteľne v zadanej podkategórii)."""
+    if not db.session.get(Student, user_id):
+        return jsonify({"error": L("Používateľ neexistuje.", "The user does not exist.")}), 404
+    sub = ((request.get_json(silent=True) or {}).get("subcategory") or "").strip() or None
+    if sub is not None and sub not in CATEGORY_OF:
+        return jsonify({"error": L("Neznáma podkategória.", "Unknown subcategory.")}), 400
+    if not task_generator.enabled():
+        return jsonify({"error": L("Generovanie je vypnuté (AI asistent alebo AI_TASKGEN).",
+                                   "Generation is turned off (AI assistant or AI_TASKGEN).")}), 409
+    task_selection.set_forced_generation(user_id, sub, getattr(current_user, "id", None))
+    return jsonify({"ok": True, "next_task": _next_task_state(user_id)})
+
+
+@admin_ulohy_bp.route("/user/<int:user_id>/generate-next", methods=["DELETE"])
+@admin_required
+def cancel_generate_next(user_id):
+    if task_selection.clear_forced_generation(user_id):
+        db.session.commit()
+    return jsonify({"ok": True, "next_task": _next_task_state(user_id)})
 
 
 # ---------- Úprava jedného pokusu (kód, správnosť) ----------

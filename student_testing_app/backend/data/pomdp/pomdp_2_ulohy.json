@@ -1,55 +1,61 @@
 {
   "policy": {
-    "Data Structures": {
-      "alpha": 3.52438125,
-      "beta": 1.81450625
+    "General Concepts": {
+      "alpha": 0.8573749999999999,
+      "beta": 3.709875
     },
-    "Syntax": {
-      "alpha": 3.197076368789062,
-      "beta": 4.861355868007811
+    "Data Types": {
+      "alpha": 1.8073749999999997,
+      "beta": 2.7598749999999996
     },
-    "Sorting": {
+    "Functions": {
+      "alpha": 3.3243812499999996,
+      "beta": 2.0145062499999997
+    },
+    "Object-Oriented Programming": {
       "alpha": 3.709875,
       "beta": 0.8573749999999999
-    },
-    "Scientific Computing": {
-      "alpha": 0.7737809374999999,
-      "beta": 5.298162187499999
     }
   },
   "reward": {
-    "Data Structures": {
-      "correct": 3,
-      "incorrect": 1
+    "General Concepts": {
+      "correct": 0.0,
+      "incorrect": 3.0
     },
-    "Syntax": {
-      "correct": 3,
-      "incorrect": 5
+    "Data Types": {
+      "correct": 1.0,
+      "incorrect": 2.0
     },
-    "Sorting": {
-      "correct": 3,
-      "incorrect": 0
+    "Functions": {
+      "correct": 2.75,
+      "incorrect": 1.25
     },
-    "Scientific Computing": {
-      "correct": 0,
-      "incorrect": 5
+    "Object-Oriented Programming": {
+      "correct": 3.0,
+      "incorrect": 0.0
     }
   },
   "state": {
-    "category": "Syntax",
+    "category": "General Concepts",
     "level": 1
   },
   "belief": [
     {
-      "category": "Data Structures",
+      "category": "Object-Oriented Programming",
       "level": 1,
       "p": 1.0
     }
   ],
-  "last_action": "Scientific Computing",
+  "last_action": "Data Types",
+  "categories": [
+    "General Concepts",
+    "Data Types",
+    "Functions",
+    "Object-Oriented Programming"
+  ],
   "rewards": {
-    "count": 7,
-    "total": -36.0,
-    "last": -10.0
+    "count": 1,
+    "total": -1.0,
+    "last": -1.0
   }
 }

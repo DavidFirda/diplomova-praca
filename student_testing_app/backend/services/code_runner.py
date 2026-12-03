@@ -37,16 +37,17 @@ def _compile_error(code):
 
 def editor_indentation(code):
     """
-    Kód s tabulátormi v odsadení prepočítanými tak, ako ich ukazuje editor (EDITOR_TAB_SIZE).
-    Mení sa len vtedy, keď pôvodný kód padne na odsadení a opravený sa preloží - skutočná
-    chyba odsadenia (viditeľná aj v editore) ostane chybou.
+    Kód s tabulátormi v odsadení prepočítanými na medzery tak, ako ich ukazuje editor
+    (EDITOR_TAB_SIZE) - študent môže odsadzovať tabulátorom aj medzerníkom a kombinovať to.
+    Mení sa len kód, ktorý padne na odsadení (TabError / IndentationError); Python spustí
+    presne to, čo študent vidí. Skutočná chyba odsadenia (viditeľná aj v editore, napr.
+    3 medzery namiesto 4) ostane chybou, len s hlásením k riadku, ktorý študent vidí.
     """
     if not code or "\t" not in code:
         return code
     if not isinstance(_compile_error(code), IndentationError):
         return code
-    fixed = _LEADING_WS.sub(lambda m: m.group(0).expandtabs(EDITOR_TAB_SIZE), code)
-    return fixed if _compile_error(fixed) is None else code
+    return _LEADING_WS.sub(lambda m: m.group(0).expandtabs(EDITOR_TAB_SIZE), code)
 
 
 def execute(prelude, code, workdir_rel=None, timeout=None, separate_stderr=False):

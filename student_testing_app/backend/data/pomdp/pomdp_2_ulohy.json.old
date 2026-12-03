@@ -1,0 +1,55 @@
+{
+  "policy": {
+    "Data Structures": {
+      "alpha": 3.52438125,
+      "beta": 1.81450625
+    },
+    "Syntax": {
+      "alpha": 3.197076368789062,
+      "beta": 4.861355868007811
+    },
+    "Sorting": {
+      "alpha": 3.709875,
+      "beta": 0.8573749999999999
+    },
+    "Scientific Computing": {
+      "alpha": 0.7737809374999999,
+      "beta": 5.298162187499999
+    }
+  },
+  "reward": {
+    "Data Structures": {
+      "correct": 3,
+      "incorrect": 1
+    },
+    "Syntax": {
+      "correct": 3,
+      "incorrect": 5
+    },
+    "Sorting": {
+      "correct": 3,
+      "incorrect": 0
+    },
+    "Scientific Computing": {
+      "correct": 0,
+      "incorrect": 5
+    }
+  },
+  "state": {
+    "category": "Syntax",
+    "level": 1
+  },
+  "belief": [
+    {
+      "category": "Data Structures",
+      "level": 1,
+      "p": 1.0
+    }
+  ],
+  "last_action": "Scientific Computing",
+  "rewards": {
+    "count": 7,
+    "total": -36.0,
+    "last": -10.0
+  }
+}

@@ -46,3 +46,11 @@
 .ul-admin-fb { margin-top: 8px; font-size: 0.875rem; color: var(--text); line-height: 1.5; }
 .ul-admin-events td { font-size: 0.8125rem; padding: 8px 10px; word-break: break-word; white-space: pre-wrap; }
 .ul-admin-events code { font-size: 0.78rem; }
+
+/* admin: "ďalšia úloha sa vygeneruje" */
+.ul-admin-next { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ul-admin-next__title { font-weight: 600; }
+.ul-admin-next__row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ul-admin-next__row select { width: auto; flex: 0 1 440px; min-width: 240px; max-width: 100%; }
+.ul-admin-next__note { font-size: 0.85rem; line-height: 1.45; }
+.ul-admin-next__error { color: var(--danger); font-size: 0.9rem; }
