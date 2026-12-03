@@ -6,14 +6,47 @@
 # ============================================================
 import json
 import os
+import re
 import urllib.error
 import urllib.request
+import warnings
 from services.i18n import L
 
 RUNNER_URL = os.environ.get("RUNNER_URL", "http://runner:6000")
 # musí byť väčší než najväčší možný beh (per-cvičenie timeout), aby backend
 # "neodpadol" skôr, než runner stihne bunku zastaviť a odpovedať
 HTTP_TIMEOUT = float(os.environ.get("RUN_HTTP_TIMEOUT", "75"))
+
+
+# Editor (CodeMirror) zobrazuje tabulátor ako 4 medzery, Python ho však počíta po 8 stĺpcov
+# a zmes tabulátorov a medzier odmietne (TabError / IndentationError). Kód, ktorý v editore
+# vyzerá správne odsadený, by tak skončil chybou, ktorú študent nevidí.
+EDITOR_TAB_SIZE = 4
+_LEADING_WS = re.compile(r"^[ \t]+", re.M)
+
+
+def _compile_error(code):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(code, "<bunka>", "exec")     # len preklad, nič sa nespúšťa
+        return None
+    except (SyntaxError, ValueError) as e:      # IndentationError a TabError sú SyntaxError
+        return e
+
+
+def editor_indentation(code):
+    """
+    Kód s tabulátormi v odsadení prepočítanými tak, ako ich ukazuje editor (EDITOR_TAB_SIZE).
+    Mení sa len vtedy, keď pôvodný kód padne na odsadení a opravený sa preloží - skutočná
+    chyba odsadenia (viditeľná aj v editore) ostane chybou.
+    """
+    if not code or "\t" not in code:
+        return code
+    if not isinstance(_compile_error(code), IndentationError):
+        return code
+    fixed = _LEADING_WS.sub(lambda m: m.group(0).expandtabs(EDITOR_TAB_SIZE), code)
+    return fixed if _compile_error(fixed) is None else code
 
 
 def execute(prelude, code, workdir_rel=None, timeout=None, separate_stderr=False):
@@ -26,7 +59,7 @@ def execute(prelude, code, workdir_rel=None, timeout=None, separate_stderr=False
     """
     body = json.dumps({
         "prelude": prelude or "",
-        "code": code or "",
+        "code": editor_indentation(code or ""),
         "workdir": workdir_rel,
         "timeout": timeout,
         "separate_stderr": bool(separate_stderr),
