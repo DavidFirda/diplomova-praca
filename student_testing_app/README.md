@@ -134,6 +134,40 @@ docker compose exec backend sh -c "cd /app/backend && flask --app app ai import 
 docker compose exec backend sh -c "cd /app/backend && flask --app app ai search 'čo je dedenie'"
 ```
 
+### Generovanie úloh
+
+V **Úlohách** sa nová úloha generuje modelom len vtedy, keď v DB nie je vhodná nevidená úloha
+pre kategóriu (vyberá POMDP), podkategóriu (podľa úspešnosti) a typ chyby, ktorú študent robí.
+Postup je prevzatý z experimentu `rag_asistent/gen_eval.py` (režim *s profilom*):
+
+- model dostane 3 úlohy z datasetu z tej istej podkategórie ako vzor (rovnaký tvar a štýl ako
+  `final_dataset.csv`: anglické zadanie, `Input`, `Output` = riešenie, `IncorrectOutput` = chybný kód
+  s čakanou chybou) a posledné nesprávne pokusy študenta s rovnakým typom chyby,
+- odpoveď je JSON podľa schémy; úloha sa **overí v sandboxe** (riešenie beží a vypíše výsledok,
+  `IncorrectOutput` je naozaj chybné a má požadovaný typ chyby, zadanie nie je kópia existujúcej úlohy);
+  pri chybe dostane model jednu spätnú väzbu na opravu,
+- dobrá úloha sa uloží do DB (`source = generated`, ID od 900001) **aj do CSV**
+  `generated_tasks/generated_tasks.csv` (rovnaké stĺpce a formát ako `final_dataset.csv`).
+  Pri štarte (`flask bootstrap`) sa úlohy z CSV doplnia do DB, ak tam chýbajú (napr. nová DB).
+  Priečinok je volume `GENERATED_MOUNT` a **nejde na git**.
+
+Generovanie trvá podľa modelu desiatky sekúnd (študent vidí „Pripravujem úlohu…“). Úlohy sa dajú
+vygenerovať aj vopred, napr. aby každá podkategória mala aspoň 10 úloh:
+
+```bash
+docker compose exec backend sh -c "cd /app/backend && flask --app app ai generate-tasks --missing 10"
+docker compose exec backend sh -c "cd /app/backend && flask --app app ai generate-tasks --category Functions --subcategory Recursion --mistake hranice_cyklu --n 3"
+```
+
+| Premenná | Predvolene | Popis |
+|---|---|---|
+| `AI_TASKGEN` | `true` | generovanie zapnuté (vyžaduje aj zapnutého asistenta `AI_ENABLED`) |
+| `AI_TASKGEN_MODEL` | model asistenta | iný model len na generovanie |
+| `AI_TASKGEN_THINK` | `false` | uvažovanie modelu (presnejšie, ale niekoľkonásobne pomalšie) |
+| `AI_TASKGEN_TEMPERATURE` | `0.7` | vyššia = rozmanitejšie úlohy |
+| `AI_TASKGEN_TIMEOUT` | `180` | najdlhší čas na jednu úlohu (s); potom sa vyberie úloha z datasetu |
+| `GENERATED_TASKS_CSV` | `data/generated/generated_tasks.csv` | cesta k CSV (v Dockeri nastavené v compose) |
+
 ---
 
 ## Štruktúra projektu

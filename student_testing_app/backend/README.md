@@ -37,6 +37,10 @@ backend/
 │   │                       #   história na zahriatie POMDP, HINT_CREDIT
 │   ├── mail_utils.py       # odosielanie emailov (reset hesla)
 │   ├── task_flow.py        # Úlohy: stavový automat (pokusy, asistent, riešenie, POMDP)
+│   ├── task_selection.py   #   výber úlohy: podkategória (Thompson), profil chýb, DB alebo generovanie
+│   ├── task_generator.py   #   generovanie úlohy modelom (Ollama) + overenie v sandboxe
+│   ├── generated_store.py  #   vygenerované úlohy aj v CSV (tvar final_dataset.csv)
+│   ├── mistakes.py         #   typy chýb (17, podľa rag_asistent/chyby.py) a ich rozpoznanie
 │   ├── task_feedback.py    #   spätná väzba k nesprávnemu pokusu (bez prezradenia riešenia)
 │   ├── task_agent.py       #   asistent (pravidlový; `reply()` sa dá nahradiť LLM)
 │   ├── task_log.py         #   logovanie: tabuľka task_events + textový JSONL súbor
@@ -95,12 +99,37 @@ Zoznam namapovaných stránok (URL → HTML) je v `app.py` v `PAGE_ROUTES`.
 
 ## Úlohy (samoštúdium, `services/task_flow.py`)
 
-Rozhranie `/ulohy` funguje ako test, ale úlohy vyberá **iba POMDP**
-(`algorithms/pomdp_task_selector.py`, stav v `data/pomdp/pomdp_<id>_ulohy.json`)
-z tém, ktoré študent zatiaľ nezvláda: POMDP zvolí **kategóriu** taxonómie
-(`taxonomy.py`) a z nej sa **náhodne** vyberie aktívna, ešte nevidená úloha.
-Pri prvom vytvorení (alebo po zmene zoznamu kategórií) sa POMDP zahreje
-z doterajších výsledkov študenta (predtest, testy, úlohy) - `knowledge.pomdp_history`.
+Rozhranie `/ulohy` funguje ako test. Výber ďalšej úlohy (`POST /api/ulohy/next`)
+má štyri kroky:
+
+1. **Kategória - POMDP** (`algorithms/pomdp_task_selector.py`, stav
+   v `data/pomdp/pomdp_<id>_ulohy.json`): vyberie problémovú kategóriu taxonómie
+   (`taxonomy.py`). Pri prvom vytvorení (alebo po zmene zoznamu kategórií) sa zahreje
+   z doterajších výsledkov študenta (predtest, testy, úlohy) - `knowledge.pomdp_history`.
+2. **Podkategória - podľa úspešnosti** (`task_selection.choose_subcategory`, Thompson
+   sampling): pre každú podkategóriu sa vyžrebuje θ ~ Beta(1 + body, 1 + úlohy − body)
+   a vyberie sa najnižšie θ. Slabé podkategórie prídu na rad najčastejšie, ale neskúšané
+   (Beta(1,1)) aj neisté majú vždy šancu, takže sa postupne precvičia všetky.
+3. **Štýl chyby - profil študenta** (`task_selection.mistake_profile`): pri každom
+   nesprávnom pokuse sa určí typ chyby (`services/mistakes.py`, 17 typov z
+   `rag_asistent/chyby.py`: syntax/runtime podľa chyby z runnera, logické chyby podľa
+   porovnania s mutáciami referenčného riešenia) a uloží sa do `task_attempts.mistake_type`.
+   Z posledných `PROFILE_TASKS = 5` úloh podkategórie (inak kategórie) sa vezme najčastejší
+   typ; ak študent posledné `OVERCOME_STREAK = 2` úlohy vyriešil na prvý pokus bez nápovedy,
+   chybu už prekonal a profil je prázdny.
+4. **Úloha z DB alebo generovanie** (`task_selection.plan`): najprv sa hľadá aktívna,
+   študentom **ešte nevidená** úloha s rovnakou kategóriou, podkategóriou a typom chyby
+   (`questions.mistake_type` = typ chyby v `IncorrectOutput`; pri úlohách z datasetu sa
+   určí staticky pri `flask bootstrap`). Ak profil nie je, stačí kategória + podkategória.
+   Ak taká úloha nie je, **vygeneruje sa** (`task_generator.py`, pozri hlavný README →
+   *Generovanie úloh*). Ak generovanie nejde (vypnuté, model nedostupný, úloha neprešla
+   kontrolou), použije sa nevidená úloha podkategórie → kategórie → inej kategórie.
+
+Študent **nikdy nedostane tú istú úlohu dvakrát** (kontrola cez `task_assignments`).
+Vygenerovaná úloha sa uloží do `questions` (`source = "generated"`, ID od 900001) aj do CSV,
+takže ďalší študenti ju dostanú z DB bez volania modelu. Každý výber sa loguje ako udalosť
+`task_assigned` (úroveň výberu, podkategória, typ chyby študenta a úlohy), generovanie ako
+`task_generated` / `task_generation_failed` - admin to vidí na `/admin-user-ulohy?uid=<id>`.
 Pravidlá (konštanty v `task_flow.py`):
 
 - študent má `MAX_ATTEMPTS = 5` pokusov; prvý robí bez pomoci,
@@ -130,7 +159,8 @@ kontajnera (`entrypoint.sh`) bežia **raz**, ešte pred workermi:
    z predošlých verzií len doplní chýbajúce stĺpce a dáta nechá.
 2. `flask bootstrap` — zosúladí otázky s `final_dataset.csv` (nové vloží, zmenené
    prepíše, chýbajúce deaktivuje; pri zmene kategórie prepíše kategóriu aj pri starých
-   odpovediach a úlohách), naplní otázky dotazníka, admin účet
+   odpovediach a úlohách; vygenerované úlohy nedeaktivuje a chýbajúce doplní z CSV
+   `GENERATED_TASKS_CSV`), naplní otázky dotazníka, admin účet
    (`ADMIN_LOGIN` / `ADMIN_PASSWORD`) a cvičenia. Idempotentné.
 3. `gunicorn` — workery už nič nemenia v schéme ani nenapĺňajú DB.
 

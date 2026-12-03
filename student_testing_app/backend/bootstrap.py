@@ -10,6 +10,7 @@ from sqlalchemy import case, func, select, update
 
 import taxonomy
 from models import db, Student, Question, StudentAnswer, TestSummary, FeedbackQuestion
+from services import mistakes
 
 QUESTIONS_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "final_dataset.csv")
 
@@ -47,14 +48,23 @@ _QUESTION_COLUMNS = {
 _SYNC_CHUNK = 200       # riadkov na jeden UPDATE (Neon: menej round-tripov)
 
 
+def _question_row(record):
+    """{stĺpec_db: hodnota} z riadku CSV vo formáte final_dataset.csv."""
+    row = {col: (record.get(csv_col) or None) for col, csv_col in _QUESTION_COLUMNS.items()}
+    row["input_data"] = record.get("Input", "") or ""     # pôvodne vždy str(...) - prázdny vstup je ""
+    # typ chyby v IncorrectOutput - podľa neho sa hľadá úloha na chybu, ktorú robí študent
+    row["mistake_type"] = mistakes.classify_static(row["output"], row["incorrect_output"])
+    row["active"] = True
+    return row
+
+
 def _csv_questions():
     """{id: {stĺpec_db: hodnota}} z final_dataset.csv (prázdne bunky -> None, Input ako text)."""
     df = pd.read_csv(QUESTIONS_CSV, dtype=str, keep_default_na=False)
     rows = {}
     for record in df.to_dict("records"):
-        row = {col: (record.get(csv_col) or None) for col, csv_col in _QUESTION_COLUMNS.items()}
-        row["input_data"] = record.get("Input", "")      # pôvodne vždy str(...) - prázdny vstup je ""
-        row["active"] = True
+        row = _question_row(record)
+        row["source"] = "dataset"
         rows[int(record["ID"])] = row
     return rows
 
@@ -91,7 +101,7 @@ def sync_questions():
     if unknown:
         print(f"[seed] POZOR: kategórie mimo taxonómie (taxonomy.py): {sorted(unknown)}")
 
-    columns = list(_QUESTION_COLUMNS) + ["active"]
+    columns = list(_QUESTION_COLUMNS) + ["mistake_type", "active", "source"]
     existing = {
         row[0]: dict(zip(columns, row[1:]))
         for row in db.session.query(Question.id, *[getattr(Question, c) for c in columns])
@@ -107,7 +117,9 @@ def sync_questions():
             changes[qid] = diff
             if "category" in diff or "subcategory" in diff:
                 recategorized.add(qid)
-    deactivated = [qid for qid, old in existing.items() if qid not in csv_rows and old["active"]]
+    # deaktivujú sa len otázky datasetu - vygenerované úlohy v final_dataset.csv nie sú
+    deactivated = [qid for qid, old in existing.items()
+                   if qid not in csv_rows and old["active"] and old["source"] == "dataset"]
     for qid in deactivated:
         changes[qid] = {"active": False}
 
@@ -121,7 +133,31 @@ def sync_questions():
     if recategorized:
         relabel_answers(recategorized)
     _check_pretest()
+    sync_generated()
 
+
+def sync_generated():
+    """
+    Vygenerované úlohy z CSV kópie (services/generated_store.py), ktoré v DB chýbajú
+    (napr. nová DB), sa vložia späť. Existujúce sa nemenia - zdrojom pravdy je DB.
+    """
+    from services import generated_store
+
+    rows = generated_store.read_rows()
+    if not rows:
+        return
+    have = {r[0] for r in db.session.query(Question.id).filter(Question.id >= generated_store.FIRST_ID)}
+    new = []
+    for record in rows:
+        qid = int(record["ID"])
+        if qid in have or qid < generated_store.FIRST_ID:
+            continue
+        row = _question_row(record)
+        new.append(Question(id=qid, source="generated", **row))
+        have.add(qid)
+    db.session.add_all(new)
+    db.session.commit()
+    print(f"[seed] vygenerované úlohy: {len(rows)} v CSV, obnovených v DB {len(new)}")
 
 def relabel_answers(question_ids):
     """

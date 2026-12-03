@@ -19,6 +19,7 @@ from services.task_feedback import feedback_message
 from services import task_flow
 from services.task_log import log_event
 from services.i18n import L, current_lang
+from services import mistakes
 
 admin_ulohy_bp = Blueprint("admin_ulohy", __name__)
 
@@ -41,6 +42,7 @@ def _attempt_dict(t):
     return {
         "id": t.id, "attempt_no": t.attempt_no, "code": t.code, "is_correct": t.is_correct,
         "student_output": t.student_output, "error": t.error, "feedback": feedback,
+        "mistake_type": t.mistake_type, "mistake_label": mistakes.label(t.mistake_type, current_lang()) if t.mistake_type else None,
         "integrity": integrity_check.admin_view(t.integrity_json, t.integrity_flag, t.flag_dismissed),
         "created_at": _iso(t.created_at),
     }
@@ -55,6 +57,9 @@ def _assignment_dict(a, question, attempts, events):
     return {
         "id": a.id, "question_id": a.question_id, "category": a.category,
         "subcategory": question.subcategory if question else None,
+        # vygenerovaná úloha (services/task_generator.py) a typ chyby v jej IncorrectOutput
+        "source": question.source if question else None,
+        "question_mistake_label": mistakes.label(question.mistake_type, current_lang()) if question and question.mistake_type else None,
         # pôvodné (EN) aj slovenské zadanie - frontend zobrazí podľa jazyka
         "instruction": question.instruction if question else "",
         "instruction_sk": question.instruction_sk if question else None,

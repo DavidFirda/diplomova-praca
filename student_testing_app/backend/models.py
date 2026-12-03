@@ -52,6 +52,13 @@ class Question(db.Model):
     concepts = db.Column(db.Text)                              # všetky koncepty úlohy, oddelené "|"
     # False = otázka už nie je v final_dataset.csv (ostáva kvôli starým odpovediam, nevyberá sa)
     active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    # "dataset" = z final_dataset.csv, "generated" = vytvoril jazykový model (services/task_generator.py)
+    source = db.Column(db.String(20), nullable=False, default="dataset", server_default="dataset")
+    mistake_type = db.Column(db.String(40))      # typ chyby v incorrect_output (services/mistakes.py)
+    generation_json = db.Column(db.Text)         # generované: model, pre koho, kontrola, ...
+    created_at = db.Column(db.DateTime)          # generované: kedy vznikla
+
+    __table_args__ = (db.Index("ix_questions_category_subcategory", "category", "subcategory"),)
 
     answers = db.relationship("StudentAnswer", backref="question", lazy=True)
 

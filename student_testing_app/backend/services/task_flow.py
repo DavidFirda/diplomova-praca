@@ -23,11 +23,11 @@ from datetime import datetime, timezone
 from flask import current_app
 
 from algorithms.pomdp_task_selector import POMDPTaskSelector
-from models import db, StudentAnswer
+from models import db, Question
 from services.knowledge import hint_credit, pomdp_history, topic_mastery
 from models_ulohy import TaskAssignment, TaskAttempt, TaskEvent
 from services import integrity as integrity_check
-from services import task_agent
+from services import mistakes, task_agent, task_generator, task_selection
 from services.capture_output import RunnerUnavailable, capture_output, compare_outputs, expected_output
 from services.extract_starter_code import extract_starter_code
 from services.task_feedback import build_feedback, feedback_payload
@@ -60,50 +60,72 @@ def last_attempt(assignment):
             .order_by(TaskAttempt.attempt_no.desc()).first())
 
 
-def _seen_question_ids(student_id):
-    """Otázky, ktoré už študent videl (predtest, testy aj úlohy) - nové úlohy sa z nich nevyberajú."""
-    seen = {r[0] for r in db.session.query(StudentAnswer.question_id)
-            .filter(StudentAnswer.student_id == student_id)}
-    return seen | _task_question_ids(student_id)
-
-
-def _task_question_ids(student_id):
-    return {r[0] for r in db.session.query(TaskAssignment.question_id)
-            .filter(TaskAssignment.student_id == student_id)}
+def _seen_instructions(student_id, category, subcategory, limit=8):
+    """Zadania úloh z podkategórie, ktoré študent už mal (model má vymyslieť niečo iné)."""
+    seen = task_selection.seen_question_ids(student_id)
+    if not seen:
+        return []
+    rows = (Question.query.filter(Question.id.in_(seen), Question.category == category,
+                                  Question.subcategory == subcategory)
+            .order_by(Question.id.desc()).with_entities(Question.instruction).limit(limit))
+    return [r[0] for r in rows]
 
 
 def start_task(student_id):
     """
-    (úloha, vytvorená_nová?). Rozpracovaná úloha pokračuje, inak POMDP vyberie novú.
-    (None, False), ak už nie je z čoho vyberať. Volať pod zámkom študenta.
+    (úloha, vytvorená_nová?). Rozpracovaná úloha pokračuje, inak sa vyberie nová:
+    POMDP -> kategória, services/task_selection.py -> podkategória, typ chyby a úloha z DB,
+    a ak vhodná nie je, services/task_generator.py ju vygeneruje (DB + CSV).
+    (None, False), ak už nie je z čoho vyberať.
+    Riadi aj zámok študenta: generovanie (desiatky sekúnd) beží mimo zámku a transakcie.
     """
+    lock_student(student_id)
     assignment = open_assignment(student_id)
     if assignment is not None:
         return assignment, False
 
-    apply_pending_pomdp(student_id)
+    apply_pending_pomdp(student_id)            # môže commitnúť -> zámok znova
+    lock_student(student_id)
 
-    # POMDP vyberie kategóriu (akcia), _pick z nej náhodne nevidenú úlohu
     selector = POMDPTaskSelector(
-        student_id=int(student_id),
-        categories=CATEGORIES,
-        excluded_ids=list(_seen_question_ids(student_id)),
-        fallback_excluded_ids=list(_task_question_ids(student_id)),
-        history=pomdp_history(student_id),
+        student_id=int(student_id), categories=CATEGORIES, history=pomdp_history(student_id),
     )
-    question, level = selector.select()
-    if question is None:
+    category = selector.choose_category()      # 1. kategória = akcia POMDP
+    seen = task_selection.seen_question_ids(student_id)
+    can_generate = task_generator.enabled()
+    plan = task_selection.plan(student_id, category, seen, can_generate)   # 2.-4.
+
+    generation = None
+    if plan.question is None and plan.subcategory and can_generate:
+        seen_instr = _seen_instructions(student_id, plan.category, plan.subcategory)
+        db.session.commit()                    # uvoľní zámok počas generovania
+        question, generation = task_generator.generate(plan, student_id, seen_instr)
+        lock_student(student_id)
+        assignment = open_assignment(student_id)
+        if assignment is not None:             # súbežná požiadavka medzitým otvorila úlohu
+            return assignment, False
+        seen = task_selection.seen_question_ids(student_id)
+        if question is not None and question.id not in seen:
+            plan.question, plan.level = question, "generated"
+    if plan.question is None:
+        task_selection.fallback(plan, seen)    # 5. bez generovania / generovanie zlyhalo
+    if plan.question is None:
         return None, False
 
+    question = plan.question
     assignment = TaskAssignment(
         student_id=student_id, question_id=question.id,
         category=question.category, strategy="pomdp",
     )
     db.session.add(assignment)
     db.session.flush()
-    log_event(student_id, "task_assigned", assignment,
-              payload={"category": question.category, "subcategory": question.subcategory,
-                       "selection": level})
+    if generation is not None:
+        log_event(student_id, "task_generated" if plan.level == "generated" else "task_generation_failed",
+                  assignment, payload=generation)
+    log_event(student_id, "task_assigned", assignment, payload={
+        **plan.log(), "subcategory": question.subcategory, "source": question.source,
+        "question_mistake_type": question.mistake_type,
+    })
     return assignment, True
 
 
@@ -249,7 +271,7 @@ def assignment_payload(a, lang="sk"):
     attempt = last_attempt(a)
     data = {
         "id": a.id,
-        "question": question_payload(question),
+        "question": question_payload(question, generated=question.source == "generated"),
         **state_fields(a),
         "is_correct": a.is_correct,
         "solved_on_attempt": a.solved_on_attempt,
@@ -289,7 +311,7 @@ def dashboard_summary(student_id):
     if assignment is not None:
         question = get_question(assignment.question_id)
         current = {
-            "question": question_payload(question),
+            "question": question_payload(question, generated=question.source == "generated"),
             "category": assignment.category,
             "subcategory": question.subcategory,
             "attempts_used": assignment.attempts_used,
@@ -341,6 +363,16 @@ def _finished_response(a, lang):
     if a.solution_shown:
         body["solution_code"] = get_question(a.question_id).output
     return 200, body
+
+
+def _mistake_type(solution_code, code, expected_out, student_out, student_err):
+    """Typ chyby v nesprávnom pokuse (services/mistakes.py) - podľa neho sa vyberajú ďalšie úlohy."""
+    try:
+        return mistakes.classify(solution_code, code, mistakes.run_result(expected_out, None),
+                                 mistakes.run_result(student_out, student_err))
+    except Exception:      # klasifikácia nesmie pokaziť odovzdanie
+        current_app.logger.exception("Určenie typu chyby zlyhalo")
+        return None
 
 
 def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
@@ -406,6 +438,7 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
 
     correct = student_err is None and compare_outputs(student_out, expected_out)
     feedback = None if correct else build_feedback(student_out, student_err, expected_out)
+    mistake_type = None if correct else _mistake_type(solution_code, code, expected_out, student_out, student_err)
 
     attempt_no = a.attempts_used + 1
     db.session.add(TaskAttempt(
@@ -414,6 +447,7 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
         student_output=student_out, error=student_err,
         feedback_kind=feedback["kind"] if feedback else None,
         feedback_json=json.dumps(feedback, ensure_ascii=False) if feedback else None,
+        mistake_type=mistake_type,
         integrity_json=integrity_check.dumps(integrity_record),
         integrity_flag=verdict == "flagged",
         created_at=now,
@@ -438,6 +472,7 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
         "wrong_attempts": a.wrong_attempts,
         "feedback_kind": feedback["kind"] if feedback else None,
         "feedback_params": feedback["params"] if feedback else None,
+        "mistake_type": mistake_type,
     }, file_extra={"code": code, "student_output": student_out, "error": student_err})
     if verdict == "flagged":
         log_event(student_id, "integrity_flagged", a, payload={

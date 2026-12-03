@@ -15,6 +15,7 @@ services:
       - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
       - MATERIALS_DIR=/app/backend/data/materials
       - RAG_INDEX_DIR=/app/backend/data/rag_index
+      - GENERATED_TASKS_CSV=/app/backend/data/generated/generated_tasks.csv
       # SSE (streamované odpovede asistenta) držia vlákno workera počas písania
       - GUNICORN_THREADS=${GUNICORN_THREADS:-8}
     # host.docker.internal funguje aj na Linuxe (Docker Desktop ho má automaticky)
@@ -40,6 +41,8 @@ services:
       # materiály kurzu (prednášky, knihy) a RAG index - NEJDÚ na git (repozitár je verejný)
       - ${MATERIALS_MOUNT:-./materials:/app/backend/data/materials}
       - ${RAG_INDEX_MOUNT:-./rag_index:/app/backend/data/rag_index}
+      # úlohy vygenerované modelom (CSV v tvare final_dataset.csv), pozri README -> Generovanie úloh
+      - ${GENERATED_MOUNT:-./generated_tasks:/app/backend/data/generated}
 
   # --- Redis (zdieľaný rate limiter medzi gunicorn workermi) ---
   redis:

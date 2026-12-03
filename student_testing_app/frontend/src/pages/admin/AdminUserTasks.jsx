@@ -31,7 +31,9 @@ function eventSummary(e) {
     case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
     case "submission_rejected": return p.reason || "";
     case "pomdp_update": return `${tr("adminUL.reward", "odmena POMDP")} ${p.reward} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""})`;
-    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${p.selection || ""})`;
+    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""})`;
+    case "task_generated": return `${tr("adminUL.generatedOk", "model vytvoril úlohu")} Q#${p.question_id} (${p.model || ""}, ${(p.attempts || []).length}× , ${tr("adminUL.questionMistake", "chyba v úlohe")}: ${p.mistake_type || "–"})`;
+    case "task_generation_failed": return `${tr("adminUL.generatedFail", "generovanie zlyhalo")}: ${p.error || ""} ${((p.attempts || []).slice(-1)[0] || {}).problems ? JSON.stringify(((p.attempts || []).slice(-1)[0]).problems) : ""}`;
     case "task_finished": return `${tr(`adminUL.status.${p.status}`, p.status)}, ${tr("adminUL.attemptsUsed", "pokusov")} ${p.attempts_used}`;
     case "integrity_flagged": return `⚑ #${p.attempt_no}: ${(p.reasons || []).join(", ")} → ${p.confirmation || ""}`;
     case "integrity_confirmation_required": return `⚑ ${(p.reasons || []).join(", ")}`;
@@ -80,6 +82,9 @@ function Attempt({ tAttempt, reload }) {
       {x.feedback && x.feedback.message && (
         <div className="ul-admin-fb"><b>{tr("adminUL.feedback", "Spätná väzba")}:</b> {x.feedback.message}</div>
       )}
+      {x.mistake_label && (
+        <div className="ul-admin-fb"><b>{tr("adminUL.mistakeType", "Typ chyby")}:</b> {x.mistake_label}</div>
+      )}
       <div className="admin-answer__actions" style={{ marginTop: "8px" }}>
         <SaveButton label={tr("adminUL.save", "Uložiť")} after={reload} onSave={async () => {
           const r = await call(`attempts/${x.id}`, "PATCH", { code: codeRef.current.value, is_correct: correctRef.current.checked });
@@ -105,6 +110,7 @@ function Assignment({ a, idx, details, version, reload }) {
             <Chip label={tr("adminUL.attemptsUsed", "pokusov")} value={`${a.attempts_used}/5`} />
             <Chip label={tr("adminUL.hints", "nápovedy")} value={`${a.hints_used}/3`} />
             {a.credit != null && <Chip label={tr("adminUL.credit", "hodnotenie")} value={`${Math.round(a.credit * 100)} %`} />}
+            {a.source === "generated" && <span className="inv-chip" title={a.question_mistake_label ? `${tr("adminUL.questionMistake", "chyba v úlohe")}: ${a.question_mistake_label}` : undefined}>{tr("adminUL.generatedTask", "vygenerovaná úloha")}</span>}
             {a.agent_opened && <span className="inv-chip"> {tr("adminUL.agentOpened", "asistent otvorený")}</span>}
             {a.solution_shown && <span className="inv-chip">{tr("adminUL.solutionShown", "riešenie ukázané")}</span>}
             {a.reward != null && <Chip label={tr("adminUL.reward", "odmena POMDP")} value={a.reward} />}

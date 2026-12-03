@@ -57,6 +57,8 @@ export default function Tasks() {
   const [solution, setSolution] = useState(null);
   const [showSubmit, setShowSubmit] = useState(null);
   const [busy, setBusyState] = useState(false);
+  // výber ďalšej úlohy: "select" = vyberá sa, "generate" = trvá dlhšie -> model pripravuje úlohu na mieru
+  const [preparing, setPreparing] = useState(null);
   const busyRef = useRef(false);
   const [showNext, setShowNext] = useState(false);
   const [result, setResultState] = useState({ text: "", kind: null });
@@ -142,8 +144,15 @@ export default function Tasks() {
   }
 
   async function loadTask() {
+    if (busyRef.current) return;
     setBusy(true);
+    setShowNext(false);
+    setPreparing("select");
+    // výber z databázy trvá zlomok sekundy; ak to trvá dlhšie, úlohu generuje jazykový model
+    const slow = setTimeout(() => setPreparing("generate"), 1500);
     const r = await api("next", {});
+    clearTimeout(slow);
+    setPreparing(null);
     setBusy(false);
     if (!r) return;
     if (r.status === 404) { showEmpty(r.data.error || t("ul.noTasks", "Zatiaľ nie sú ďalšie úlohy.")); return; }
@@ -341,6 +350,14 @@ export default function Tasks() {
               {" "}
               <span className="ul-stats" id="task-stats">{statsText}</span>
             </div>
+            {preparing && (
+              <div className="ul-preparing" role="status" aria-live="polite">
+                <span className="ul-typing" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>{preparing === "generate"
+                  ? t("ul.generating", "Pripravujem pre teba novú úlohu na mieru. Môže to trvať do minúty…")
+                  : t("ul.preparing", "Vyberám ďalšiu úlohu…")}</span>
+              </div>
+            )}
             <p id="instruction" className="test-instruction" style={hidden}>{task ? questionText(task.question) : ""}</p>
             <div className="test-input-row" style={hidden}>
               <strong><span>{tk("test.input")}</span>:</strong>
@@ -354,6 +371,11 @@ export default function Tasks() {
             <pre id="input" className="test-input-plain" style={hidden}>{task ? (task.question.input_data || "") : ""}</pre>
             <p className="test-category" id="category" style={hidden}>
               {task && <><strong>{tk("test.category")}:</strong> {category(task.question.category)}{task.question.subcategory ? ` › ${category(task.question.subcategory)}` : ""}</>}
+              {task && task.question.generated && (
+                <span className="ul-generated" title={t("ul.generatedHint", "Túto úlohu vytvoril AI model podľa toho, v čom robíš chyby. Ak je v nej niečo zle, napíš nám v Spätnej väzbe.")}>
+                  {t("ul.generated", "úloha na mieru")}
+                </span>
+              )}
             </p>
             <CodeEditor editorRef={editorRef} options={EDITOR_OPTIONS} onReady={(cm) => { guardRef.current = attach(cm); }} />
             <div className="ul-attempts" id="attempts-bar" aria-live="polite" style={hidden}>
@@ -368,7 +390,7 @@ export default function Tasks() {
               <pre id="solution-code">{solution || ""}</pre>
             </div>
             <button id="submit-answer" style={showSubmit == null ? undefined : { display: showSubmit ? "inline-block" : "none" }} disabled={busy} onClick={onSubmit}>{tk("test.submit")}</button>
-            <button id="next-task" className="btn--secondary" style={{ marginTop: "10px", display: showNext ? "inline-block" : "none" }} onClick={loadTask}>{tk("ul.next")}</button>
+            <button id="next-task" className="btn--secondary" style={{ marginTop: "10px", display: showNext ? "inline-block" : "none" }} disabled={busy} onClick={loadTask}>{tk("ul.next")}</button>
             <p className={"test-result" + (result.kind ? ` test-result--${result.kind}` : "")} id="result-message">{result.text}</p>
             <p className="ul-empty" id="empty-message" style={{ display: empty != null ? "block" : "none" }}>{empty || ""}</p>
           </div>

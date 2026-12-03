@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from models import db
 from services import task_flow
 from services.task_text import normalize_lang, tt
-from services.test_flow import lock_student, pretest_state
+from services.test_flow import pretest_state
 from services.i18n import L
 
 ulohy_bp = Blueprint("ulohy", __name__)
@@ -67,15 +67,16 @@ def current():
 @ulohy_bp.route("/next", methods=["POST"])
 @login_required
 def next_task():
-    """Rozpracovaná úloha pokračuje, inak POMDP vyberie ďalšiu."""
+    """Rozpracovaná úloha pokračuje, inak POMDP vyberie ďalšiu (prípadne ju model vygeneruje,
+    vtedy požiadavka trvá dlhšie - frontend ukazuje, že sa úloha pripravuje)."""
     denied = _pretest_required()
     if denied:
         return denied
     student_id = current_user.id
     lang = normalize_lang(_json().get("lang"))
 
-    lock_student(student_id)
     try:
+        # zámok študenta si riadi start_task (generovanie úlohy beží mimo neho)
         assignment, _ = task_flow.start_task(student_id)
         if assignment is None:
             db.session.rollback()

@@ -5,6 +5,7 @@
 #   flask --app app ai import /cesta/knihy --kind kniha
 #   flask --app app ai reindex [--all]       # chýbajúce/chybné alebo všetky materiály
 #   flask --app app ai search "čo je dedenie" [--k 5]
+#   flask --app app ai generate-tasks --category Functions --subcategory Recursion --n 3   (zásoba úloh)
 #
 # Import skopíruje súbory do MATERIALS_DIR a zaindexuje ich (synchrónne, s výpisom).
 # Rovnako ako nahratie v admin rozhraní - hodí sa na prvé naplnenie z rag_asistent/data.
@@ -101,3 +102,63 @@ def search(question, k):
 
 def register_ai_cli(app):
     app.cli.add_command(ai_cli)
+
+
+# ------------------------------------------------------------
+# Generovanie úloh do zásoby (services/task_generator.py)
+#
+#   flask --app app ai generate-tasks --category "Functions" --subcategory "Recursion" --n 3
+#   flask --app app ai generate-tasks --category "General Concepts" --subcategory "For Loops" \
+#                                     --mistake hranice_cyklu --n 2
+#   flask --app app ai generate-tasks --missing 2     # podkategórie, ktoré majú < 2 úlohy
+#
+# Vygenerované úlohy sa uložia do DB aj CSV rovnako ako pri študentovi, takže študenti ich
+# potom dostanú bez čakania na model.
+# ------------------------------------------------------------
+@ai_cli.command("generate-tasks")
+@click.option("--category", help="Kategória (napr. 'Functions').")
+@click.option("--subcategory", help="Podkategória (napr. 'Recursion').")
+@click.option("--mistake", default=None, help="Typ chyby, ktorý má úloha precvičiť (services/mistakes.py).")
+@click.option("--n", default=1, show_default=True, help="Počet úloh.")
+@click.option("--missing", type=int, default=None,
+              help="Doplniť všetky podkategórie, ktoré majú menej aktívnych úloh ako toto číslo.")
+def generate_tasks(category, subcategory, mistake, n, missing):
+    from services import mistakes as mistakes_mod
+    from services import task_generator
+    from services.task_selection import Plan
+    from taxonomy import SUBCATEGORIES
+    from models import Question
+
+    if task_generator.generation_config() is None:
+        raise click.ClickException("Generovanie je vypnuté (AI_ENABLED / AI_TASKGEN).")
+    if mistake and mistake not in mistakes_mod.LABELS:
+        raise click.ClickException(f"Neznámy typ chyby. Možnosti: {', '.join(mistakes_mod.LABELS)}")
+
+    jobs = []
+    if missing is not None:
+        for cat, subs in SUBCATEGORIES.items():
+            for sub in subs:
+                have = Question.query.filter_by(category=cat, subcategory=sub, active=True).count()
+                jobs += [(cat, sub)] * max(0, missing - have)
+    else:
+        if subcategory and not category:
+            from taxonomy import CATEGORY_OF
+            category = CATEGORY_OF.get(subcategory)
+        if category not in SUBCATEGORIES or subcategory not in SUBCATEGORIES.get(category, []):
+            raise click.ClickException("Zadaj platnú --category a --subcategory (taxonomy.py) alebo --missing N.")
+        jobs = [(category, subcategory)] * n
+
+    ok = 0
+    for i, (cat, sub) in enumerate(jobs, 1):
+        plan = Plan(category=cat, subcategory=sub, mistake=mistake)
+        question, record = task_generator.generate(plan)
+        tries = len(record.get("attempts", []))
+        if question is not None:
+            ok += 1
+            click.echo(f"[{i}/{len(jobs)}] {cat} / {sub}: úloha {question.id} "
+                       f"(chyba: {question.mistake_type}, pokusov {tries}) - {question.instruction[:80]}")
+        else:
+            last = (record.get("attempts") or [{}])[-1]
+            click.echo(f"[{i}/{len(jobs)}] {cat} / {sub}: NEPODARILO SA ({record.get('error')}) "
+                       f"{last.get('problems') or last.get('error') or ''}")
+    click.echo(f"Hotovo: {ok}/{len(jobs)} úloh uložených do DB a CSV.")

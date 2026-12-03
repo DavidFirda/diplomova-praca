@@ -3,43 +3,37 @@
 #
 # Rovnaký POMDP ako pri hlavnom teste (algorithms/pomdp.py), len:
 #  - stav sa drží v samostatnom súbore pomdp_<id>_ulohy.json (nemieša sa s testami),
-#  - akcia POMDP = kategória taxonómie (taxonomy.py); z vybranej kategórie sa
-#    úloha vyberie NÁHODNE (rovnomerne spomedzi aktívnych, ešte nevidených otázok),
+#  - akcia POMDP = kategória taxonómie (taxonomy.py); POMDP vyberá len kategóriu,
+#    podkategóriu, typ chyby a samotnú úlohu (z DB alebo vygenerovanú) vyberá
+#    services/task_selection.py,
 #  - pri prvom vytvorení sa politika "zahreje" z doterajších výsledkov študenta
 #    (predtest, testy aj ukončené úlohy), takže hneď vie, ktoré kategórie študent
 #    zvláda slabšie,
 #  - stav si pamätá zoznam kategórií; keď sa taxonómia zmení, starý stav sa odloží
 #    (.old) a politika sa znova zahreje z histórie (už v nových kategóriách),
-#  - výber otázky vie ustúpiť, keď v kategórii došli nevidené otázky,
 #  - výsledok úlohy sa odovzdáva ako pozorovanie + odmena; neúspešná úloha
 #    (5 nesprávnych pokusov) má pevne zápornú odmenu a stav sa nezlepší.
 # ============================================================
 import json
 import os
-import random
 
 from algorithms.pomdp import TutorAction, TutorObservation, TutorState
 from algorithms.pomdp_selector import POMDPQuestionSelector
-from models import Question
 
 TASK_SESSION = "ulohy"
 FAILED_TASK_REWARD = -10.0     # odmena POMDP za úlohu, ktorú študent nevyriešil
 
 
 class POMDPTaskSelector(POMDPQuestionSelector):
-    def __init__(self, student_id, categories, excluded_ids=None,
-                 fallback_excluded_ids=None, history=None):
+    def __init__(self, student_id, categories, history=None):
         """
-        excluded_ids          - otázky, ktoré sa majú vynechať (už videné),
-        fallback_excluded_ids - prísnejšia záloha: čo sa vynechá, ak nevidené došli,
-        history               - [(kategória, výsledok 0-1)] doterajších výsledkov študenta
-                                v časovom poradí (services/knowledge.pomdp_history);
-                                použije sa len pri (znovu)vytvorení stavu.
+        history - [(kategória, výsledok 0-1)] doterajších výsledkov študenta
+                  v časovom poradí (services/knowledge.pomdp_history);
+                  použije sa len pri (znovu)vytvorení stavu.
         """
-        self.fallback_excluded_ids = list(fallback_excluded_ids or [])
         self.rewards = {"count": 0, "total": 0.0, "last": None}
         self._stale_categories = False
-        super().__init__(student_id, TASK_SESSION, categories, excluded_ids)
+        super().__init__(student_id, TASK_SESSION, categories, [])
         if not os.path.exists(self.model_path) or self._stale_categories:
             self._warm_start(history or [])
             self._save_state()
@@ -80,38 +74,12 @@ class POMDPTaskSelector(POMDPQuestionSelector):
                 policy.update_performance(category, weight >= 1.0, weight=weight)
                 reward_model.update_performance(category, weight >= 1.0, weight=weight)
 
-    # --- výber úlohy: náhodne z kategórie, ktorú zvolil POMDP ---
-    def _pick(self, category, excluded):
-        ids = [row[0] for row in Question.query.filter(
-            Question.category == category,
-            Question.active.is_(True),
-            ~Question.id.in_(excluded),
-        ).with_entities(Question.id).all()]
-        return Question.query.get(random.choice(ids)) if ids else None
-
-    def select(self):
-        """
-        (otázka, úroveň) kde úroveň 'fresh' = nevidená otázka, 'repeat' = už videná
-        (záloha), 'other_category' = kategória, ktorú POMDP nevybral. (None, None),
-        ak nie je z čoho vyberať.
-        """
+    # --- výber kategórie (akcia POMDP) ---
+    def choose_category(self):
+        """Kategória, z ktorej má byť ďalšia úloha (slabá kategória podľa politiky POMDP)."""
         self.last_action = self.model.agent.policy_model.sample(self.model.agent.belief)
         self._save_state()
-        chosen = self.last_action.category
-
-        for excluded, level in ((self.excluded_ids, "fresh"), (self.fallback_excluded_ids, "repeat")):
-            question = self._pick(chosen, excluded)
-            if question is not None:
-                return question, level
-
-        for category in self.categories:
-            if category == chosen:
-                continue
-            for excluded in (self.excluded_ids, self.fallback_excluded_ids):
-                question = self._pick(category, excluded)
-                if question is not None:
-                    return question, "other_category"
-        return None, None
+        return self.last_action.category
 
     # --- výsledok úlohy -> POMDP ---
     def update_after_task(self, category, correct, failed=False, credit=1.0):

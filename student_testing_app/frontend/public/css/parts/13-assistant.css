@@ -161,3 +161,14 @@
 @media (min-width: 900px) {
   body.has-assistant .app-layout { margin-right: 0; }
 }
+
+/* Úlohy: výber/generovanie ďalšej úlohy a označenie úlohy vytvorenej modelom */
+.ul-preparing {
+  display: flex; align-items: center; gap: 8px; margin: 4px 0 14px; padding: 10px 14px;
+  border-radius: var(--radius-sm); background: var(--primary-soft); color: var(--text); font-size: 0.875rem;
+}
+.ul-preparing .ul-typing { padding: 4px 2px; }
+.ul-generated {
+  display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
+  background: var(--primary-soft); color: var(--primary); font-size: 0.75rem; font-weight: 600; cursor: help;
+}

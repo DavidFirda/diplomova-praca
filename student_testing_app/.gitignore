@@ -40,3 +40,7 @@ Thumbs.db
 # --- Node (frontend, ak pribudne build) ---
 node_modules/
 frontend/dist/
+
+# úlohy vygenerované modelom (CSV) – obnovia sa z nich pri štarte
+generated_tasks/*
+!generated_tasks/.gitkeep
