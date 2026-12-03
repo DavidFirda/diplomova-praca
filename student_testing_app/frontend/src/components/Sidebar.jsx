@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Link from "./Link";
 import { useI18n } from "../lib/i18n";
 import { getCachedShell, getDashboard, sessionGuard, setCachedShell } from "../lib/session";
+import { COURSE_URL } from "../lib/config";
 
 const Svg = ({ children }) => <svg viewBox="0 0 24 24" strokeWidth="1.8">{children}</svg>;
 
@@ -165,7 +166,7 @@ export default function Sidebar({ active, open, setOpen }) {
         </nav>
         <div className="sidebar__spacer"></div>
         <div className="sidebar__footer">
-          <a className="sidebar__link" href="https://github.com/ianmagyar/introduction-to-python" target="_blank" rel="noopener">
+          <a className="sidebar__link" href={COURSE_URL} target="_blank" rel="noopener">
             <span className="ic">{ICONS.course}</span>
             <span>{t("sb.course")}</span>
             {EXT_ICON}

@@ -32,6 +32,9 @@
   line-height: 1.45; text-align: center; vertical-align: super; cursor: help;
   font-variant-numeric: tabular-nums;
 }
+/* číslo zdroja ako odkaz: materiál na novej karte / stránka predmetu */
+.ai-body a.ai-cite--link { font-weight: 600; text-decoration: none; cursor: pointer; transition: background var(--transition), color var(--transition); }
+.ai-body a.ai-cite--link:hover, .ai-body a.ai-cite--link:focus-visible { background: var(--primary); color: #fff; text-decoration: none; }
 .ai-msg.is-streaming .ai-body > :last-child::after {
   content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px;
   background: var(--primary); border-radius: 2px; animation: ai-caret 0.9s steps(2) infinite;

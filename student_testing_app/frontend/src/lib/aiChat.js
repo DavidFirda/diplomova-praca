@@ -2,6 +2,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { getLang, tr } from "./i18n";
 import { go } from "./nav";
+import { COURSE_URL } from "./config";
 
 export function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (m) => (
@@ -39,6 +40,18 @@ export function linkAllowed(href) {
   return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
 }
 
+// Kam vedie zdroj: sprístupnený materiál sa otvorí na novej karte (/api/materials/<id>/view,
+// pri PDF rovno na strane), inak stránka predmetu.
+export function sourceHref(src) {
+  return src && linkAllowed(src.link) ? src.link : COURSE_URL;
+}
+
+export function sourceHint(src) {
+  return src && linkAllowed(src.link)
+    ? tr("ai.citeOpen", "Otvoriť materiál na novej karte")
+    : tr("ai.citeCourse", "Materiál nie je sprístupnený – otvorí sa stránka predmetu");
+}
+
 function markCitations(root, sources) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.parentElement && n.parentElement.closest("pre, code, a")) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
@@ -51,11 +64,21 @@ function markCitations(root, sources) {
       const m = part.match(/^\[(\d{1,2})\]$/);
       if (!m) { frag.appendChild(document.createTextNode(part)); return; }
       const src = (sources || []).find((s) => s.rank === Number(m[1]));
-      const sup = document.createElement("sup");
-      sup.className = "ai-cite";
-      sup.textContent = m[1];
-      if (src) sup.title = src.label;
-      frag.appendChild(sup);
+      if (!src) {   // číslo bez zdroja (model si ho vymyslel) - len značka, bez odkazu
+        const sup = document.createElement("sup");
+        sup.className = "ai-cite";
+        sup.textContent = m[1];
+        frag.appendChild(sup);
+        return;
+      }
+      const a = document.createElement("a");
+      a.className = "ai-cite ai-cite--link";
+      a.textContent = m[1];
+      a.href = sourceHref(src);
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.title = `${src.label} – ${sourceHint(src)}`;
+      frag.appendChild(a);
     });
     node.parentNode.replaceChild(frag, node);
   });

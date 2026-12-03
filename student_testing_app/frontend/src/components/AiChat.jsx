@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tr, useI18n } from "../lib/i18n";
-import { esc, linkAllowed, logInsert, renderMessageHtml, timeLabel } from "../lib/aiChat";
+import { esc, logInsert, renderMessageHtml, sourceHint, sourceHref, timeLabel } from "../lib/aiChat";
 
 const STATUS_LABEL = {
   searching: () => tr("ai.searching", "Hľadám v prednáškach…"),
@@ -255,7 +255,7 @@ function Sources({ list }) {
       <ol>
         {list.map((src, i) => (
           <li key={i} value={src.rank}>
-            {src.link && linkAllowed(src.link) ? <a href={src.link}>{src.label}</a> : src.label}
+            <a href={sourceHref(src)} target="_blank" rel="noopener" title={sourceHint(src)}>{src.label}</a>
           </li>
         ))}
       </ol>

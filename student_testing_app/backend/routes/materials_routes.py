@@ -1,7 +1,8 @@
 # ============================================================
 # AdaptPy - MATERIÁLY KURZU (prednášky, knihy) pre RAG asistenta.
 #
-#   /api/materials                  (študent) zoznam sprístupnených materiálov, stiahnutie
+#   /api/materials                  (študent) zoznam sprístupnených materiálov, stiahnutie,
+#                                             otvorenie v prehliadači (/view - odkazy zo zdrojov AI)
 #   /api/admin/materials            (admin)   nahratie, úprava, zmazanie, reindexovanie,
 #                                             test vyhľadávania (čo by RAG našiel k otázke)
 #
@@ -25,6 +26,16 @@ materials_bp = Blueprint("materials", __name__)
 admin_materials_bp = Blueprint("admin_materials", __name__)
 
 KINDS = ("prednaska", "kniha")
+
+# Čo vie prehliadač zobraziť priamo na karte (/view). Ostatné (pptx, zip) sa stiahnu.
+# Text sa posiela ako text/plain + nosniff, aby sa nahratý súbor nikdy nevykonal ako HTML.
+INLINE_MIMETYPES = {
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+    ".py": "text/plain; charset=utf-8",
+    ".ipynb": "text/plain; charset=utf-8",
+}
 
 
 def _iso(dt):
@@ -66,18 +77,42 @@ def list_visible():
 @materials_bp.route("/<int:mid>/download", methods=["GET"])
 @login_required
 def download_visible(mid):
-    m = db.session.get(CourseMaterial, mid)
-    if m is None or not (m.visible_to_students or current_user.is_admin):
+    m = _visible_or_none(mid)
+    if m is None:
         return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
     return _send(m)
 
 
-def _send(m):
+@materials_bp.route("/<int:mid>/view", methods=["GET"])
+@login_required
+def view_visible(mid):
+    """Otvorenie materiálu na novej karte (klik na číslo zdroja v odpovedi AI asistenta).
+    PDF a text sa zobrazia v prehliadači, ostatné typy (pptx, zip) sa stiahnu."""
+    m = _visible_or_none(mid)
+    if m is None:
+        return jsonify({"error": L("Materiál neexistuje.", "The material does not exist.")}), 404
+    return _send(m, inline=True)
+
+
+def _visible_or_none(mid):
+    m = db.session.get(CourseMaterial, mid)
+    if m is None or not (m.visible_to_students or current_user.is_admin):
+        return None
+    return m
+
+
+def _send(m, inline=False):
     cfg = ai_config.load()
     path = indexer.material_path(cfg, m)
     if not os.path.isfile(path):
         return jsonify({"error": L("Súbor chýba na disku.", "The file is missing on disk.")}), 404
-    return send_file(os.path.abspath(path), as_attachment=True, download_name=m.original_name)
+    mimetype = INLINE_MIMETYPES.get(os.path.splitext(m.original_name)[1].lower()) if inline else None
+    if mimetype is None:
+        return send_file(os.path.abspath(path), as_attachment=True, download_name=m.original_name)
+    resp = send_file(os.path.abspath(path), mimetype=mimetype, as_attachment=False,
+                     download_name=m.original_name)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 # ------------------------------------------------------------

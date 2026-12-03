@@ -11,7 +11,10 @@
 #
 # Udalosti SSE (data = JSON):
 #   meta    {conversation_id, student_message_id, hint_level, task_state}
-#   sources {sources:[{rank, label, link}]}   z čoho RAG čerpal (čísla [1], [2] v texte)
+#   sources {sources:[{rank, label, link}]}   z čoho RAG čerpal (čísla [1], [2] v texte);
+#                                             link = otvorenie materiálu na novej karte, ak je
+#                                             sprístupnený študentom, inak None (frontend vtedy
+#                                             odkáže na stránku predmetu)
 #   status  {state: "searching" | "thinking" | "writing"}
 #   delta   {text}                 kúsok odpovede (už skontrolovaný strážcom)
 #   replace {text}                 celá odpoveď po záverečnej kontrole (ak sa zmenila)
@@ -19,6 +22,7 @@
 #   error   {error, error_key}
 # ============================================================
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -133,8 +137,26 @@ def get_conversation(student_id, mode, exercise_id=None, assignment_id=None, cre
 
 
 def _material_visibility():
-    return {m.id: m.visible_to_students for m in CourseMaterial.query.with_entities(
-        CourseMaterial.id, CourseMaterial.visible_to_students).all()}
+    """{material_id: prípona súboru} materiálov sprístupnených študentom."""
+    rows = CourseMaterial.query.with_entities(
+        CourseMaterial.id, CourseMaterial.original_name).filter(CourseMaterial.visible_to_students.is_(True))
+    return {mid: os.path.splitext(name or "")[1].lower() for mid, name in rows}
+
+
+_PDF_PAGE = re.compile(r"str\.\s*(\d+)")
+
+
+def material_link(material_id, location, visible):
+    """
+    Odkaz na zdroj pre študenta: /api/materials/<id>/view (otvorí sa na novej karte).
+    Pri PDF skočí rovno na stranu (#page=N podporuje vstavaný PDF prehliadač).
+    None = materiál nie je sprístupnený študentom.
+    """
+    if not material_id or material_id not in visible:
+        return None
+    link = f"/api/materials/{material_id}/view"
+    page = _PDF_PAGE.search(location or "") if visible[material_id] == ".pdf" else None
+    return f"{link}#page={page.group(1)}" if page else link
 
 
 def source_view(src, lang, visible):
@@ -144,7 +166,7 @@ def source_view(src, lang, visible):
     return {
         "rank": src.rank,
         "label": store.source_label(chunk, lang),
-        "link": f"/materialy#m-{src.material_id}" if src.material_id and visible.get(src.material_id) else None,
+        "link": material_link(src.material_id, src.location, visible),
     }
 
 
@@ -488,9 +510,8 @@ def _sources_payload(p):
     visible = _material_visibility()
     out = []
     for i, c in enumerate(p.chunks, start=1):
-        mid = c.get("material_id")
         out.append({"rank": i, "label": store.source_label(c, p.lang),
-                    "link": f"/materialy#m-{mid}" if mid and visible.get(mid) else None})
+                    "link": material_link(c.get("material_id"), c.get("poloha"), visible)})
     return out
 
 

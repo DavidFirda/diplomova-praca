@@ -956,6 +956,10 @@ export const TRANSLATIONS = {
     "fbv.q.future_interest": "Chcel/a by si v budúcnosti riešiť viac takýchto úloh?",
     "fbv.q.ui_satisfaction": "Bola pre teba vizuálna stránka a dizajn aplikácie vyhovujúca?",
     "fbv.q.improvement_suggestion": "Máš návrhy na zlepšenie?",
+
+    // AI asistent: klik na číslo zdroja
+    "ai.citeOpen": "Otvoriť materiál na novej karte",
+    "ai.citeCourse": "Materiál nie je sprístupnený – otvorí sa stránka predmetu",
   },
 
   en: {
@@ -1914,6 +1918,10 @@ export const TRANSLATIONS = {
     "fbv.q.future_interest": "Would you like to solve more tasks like these in the future?",
     "fbv.q.ui_satisfaction": "Were the look and design of the app satisfactory?",
     "fbv.q.improvement_suggestion": "Any suggestions for improvement?",
+
+    // AI asistent: klik na číslo zdroja
+    "ai.citeOpen": "Open the material in a new tab",
+    "ai.citeCourse": "The material is not available – the course page opens",
   },
 };
 
