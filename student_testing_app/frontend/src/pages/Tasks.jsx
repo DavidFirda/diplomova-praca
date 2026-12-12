@@ -60,6 +60,7 @@ export default function Tasks() {
   // výber ďalšej úlohy: "select" = vyberá sa, "generate" = trvá dlhšie -> model pripravuje úlohu na mieru
   const [preparing, setPreparing] = useState(null);
   const busyRef = useRef(false);
+  const aliveRef = useRef(true);
   const [showNext, setShowNext] = useState(false);
   const [result, setResultState] = useState({ text: "", kind: null });
   const [empty, setEmpty] = useState(null);
@@ -126,6 +127,7 @@ export default function Tasks() {
     const draft = takeDraft(a.id);
     const startCode = draft ? draft.code : (a.last_code != null ? a.last_code : (a.question.starter_code || ""));
     const cm = editorRef.current;
+    cm.getWrapperElement().style.display = "";
     cm.setValue(startCode);
     cm.refresh();
     guardRef.current.reset({ clearHistory: true });
@@ -143,18 +145,39 @@ export default function Tasks() {
     loadAgentHistory(a.id, !!(draft && draft.panelOpen));
   }
 
+  // Kým sa pripravuje ďalšia úloha, študent vidí len stav prípravy - predošlá úloha,
+  // jeho kód, výsledok, riešenie aj asistent sa skryjú.
+  function clearForNext() {
+    setTask(null);
+    setOutput("");
+    setResult("", null);
+    setFeedback(null);
+    setSolution(null);
+    setShowSubmit(false);
+    setShowNext(false);
+    win.hide();
+    const cm = editorRef.current;
+    if (cm) cm.getWrapperElement().style.display = "none";
+  }
+
   async function loadTask() {
     if (busyRef.current) return;
     setBusy(true);
-    setShowNext(false);
+    clearForNext();
     setPreparing("select");
-    // výber z databázy trvá zlomok sekundy; ak to trvá dlhšie, úlohu generuje jazykový model
-    const slow = setTimeout(() => setPreparing("generate"), 1500);
-    const r = await api("next", {});
-    clearTimeout(slow);
+    // 202 = model práve generuje úlohu pre študenta (services/task_prefetch.py) -> opýtať sa znova
+    let r = await api("next", {});
+    const started = Date.now();
+    while (r && r.status === 202 && aliveRef.current && Date.now() - started < 10 * 60 * 1000) {
+      setPreparing("generate");
+      await new Promise((ok) => setTimeout(ok, ((r.data && r.data.retry_after) || 2) * 1000));
+      if (!aliveRef.current) return;
+      r = await api("next", {});
+    }
     setPreparing(null);
     setBusy(false);
     if (!r) return;
+    if (r.status === 202) { showEmpty(t("ul.loadError", "Úlohu sa nepodarilo načítať.")); return; }
     if (r.status === 404) { showEmpty(r.data.error || t("ul.noTasks", "Zatiaľ nie sú ďalšie úlohy.")); return; }
     if (!r.ok) { showEmpty(t("ul.loadError", "Úlohu sa nepodarilo načítať.")); return; }
     renderStats(r.data.stats);
@@ -162,7 +185,9 @@ export default function Tasks() {
   }
 
   useEffect(() => {
+    aliveRef.current = true;
     loadTask();
+    return () => { aliveRef.current = false; };
   }, []);
 
   const firstLang = useRef(lang);
@@ -334,7 +359,7 @@ export default function Tasks() {
     hintsText = parts.join(" · ");
   }
 
-  const hidden = empty != null ? { display: "none" } : undefined;
+  const hidden = empty != null || preparing ? { display: "none" } : undefined;
 
   return (
     <>
@@ -351,11 +376,14 @@ export default function Tasks() {
               <span className="ul-stats" id="task-stats">{statsText}</span>
             </div>
             {preparing && (
-              <div className="ul-preparing" role="status" aria-live="polite">
+              <div className={"ul-preparing" + (preparing === "generate" ? " ul-preparing--generate" : "")} role="status" aria-live="polite">
                 <span className="ul-typing" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>{preparing === "generate"
-                  ? t("ul.generating", "Pripravujem pre teba novú úlohu na mieru. Môže to trvať do minúty…")
-                  : t("ul.preparing", "Vyberám ďalšiu úlohu…")}</span>
+                {preparing === "generate" ? (
+                  <span>
+                    <strong>{t("ul.generating", "Generujem ďalšiu úlohu…")}</strong>
+                    <span className="ul-preparing__sub">{t("ul.generatingSub", "Model ju pripravuje na mieru podľa toho, v čom robíš chyby. Môže to chvíľu trvať.")}</span>
+                  </span>
+                ) : <span>{t("ul.preparing", "Vyberám ďalšiu úlohu…")}</span>}
               </div>
             )}
             <p id="instruction" className="test-instruction" style={hidden}>{task ? questionText(task.question) : ""}</p>

@@ -81,6 +81,20 @@ class POMDPTaskSelector(POMDPQuestionSelector):
         self._save_state()
         return self.last_action.category
 
+    def likely_categories(self):
+        """
+        Kategórie od najpravdepodobnejšej ďalšej akcie POMDP pri súčasnom stave - bez zmeny stavu
+        (odhad pre generovanie úloh na pozadí, services/task_prefetch.py). Politika vyberá
+        zo slabých kategórií úmerne slabosti (najslabšia najčastejšie); bez slabých kategórií
+        Thompson sampling (najčastejšie kategória s najvyšším odhadom).
+        """
+        policy = self.model.agent.policy_model
+        weak = policy.identify_weak_categories()
+        if weak:
+            return sorted(weak, key=policy.get_category_strength)
+        perf = policy.category_performance
+        return sorted(self.categories, key=lambda c: -perf[c]["alpha"] / (perf[c]["alpha"] + perf[c]["beta"]))
+
     # --- výsledok úlohy -> POMDP ---
     def update_after_task(self, category, correct, failed=False, credit=1.0):
         """

@@ -268,6 +268,7 @@ def _store(task, plan, info, meta):
             input_data=task["Input"], output=task["Output"], incorrect_output=task["IncorrectOutput"],
             category=plan.category, subcategory=plan.subcategory, concepts="|".join(concepts),
             mistake_type=info.get("mistake_type"), created_at=datetime.now(timezone.utc),
+            generated_for=meta.get("student_id"),
             generation_json=json.dumps(meta, ensure_ascii=False, default=str),
         )
         db.session.add(q)

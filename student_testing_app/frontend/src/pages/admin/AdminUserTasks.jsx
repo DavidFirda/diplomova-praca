@@ -31,7 +31,8 @@ function eventSummary(e) {
     case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
     case "submission_rejected": return p.reason || "";
     case "pomdp_update": return `${tr("adminUL.reward", "odmena POMDP")} ${p.reward} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""})`;
-    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""}${p.forced ? `, ${tr("adminUL.next.forcedLog", "generovanie nastavil admin")}` : ""})`;
+    case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""}${p.forced ? `, ${tr("adminUL.next.forcedLog", "generovanie nastavil admin")}` : ""}${p.waited_s != null ? `, ${tr("adminUL.bg.waited", "čakal {s} s").replace("{s}", p.waited_s)} – ${tr(`adminUL.bg.wait.${p.wait_result}`, p.wait_result || "")}` : ""})`;
+    case "task_prefetch": return `${tr("adminUL.bg.log", "na pozadí")} [${tr(`adminUL.bg.trigger.${p.trigger}`, p.trigger || "")}]: ${tr(`adminUL.bg.status.${p.status}`, p.status || "")}${p.category ? ` – ${category(p.category)}${p.subcategory ? ` › ${category(p.subcategory)}` : ""}` : ""}${p.mistake ? ` (${p.mistake})` : ""}${p.question_id ? ` Q#${p.question_id}` : ""}${p.reason ? `, ${tr(`adminUL.bg.reason.${p.reason}`, p.reason)}` : ""}${p.seconds != null ? `, ${p.seconds} s` : ""}${p.error ? `, ${p.error}` : ""}${((p.attempts || []).slice(-1)[0] || {}).problems?.length ? ` ${JSON.stringify(p.attempts.slice(-1)[0].problems)}` : ""}`;
     case "task_generated": return `${tr("adminUL.generatedOk", "model vytvoril úlohu")} Q#${p.question_id} (${p.model || ""}, ${(p.attempts || []).length}× , ${tr("adminUL.questionMistake", "chyba v úlohe")}: ${p.mistake_type || "–"})`;
     case "task_generation_failed": return `${tr("adminUL.generatedFail", "generovanie zlyhalo")}: ${p.error || ""} ${((p.attempts || []).slice(-1)[0] || {}).problems ? JSON.stringify(((p.attempts || []).slice(-1)[0]).problems) : ""}`;
     case "task_finished": return `${tr(`adminUL.status.${p.status}`, p.status)}, ${tr("adminUL.attemptsUsed", "pokusov")} ${p.attempts_used}`;
@@ -172,8 +173,16 @@ function NextTaskCard({ uid, state, reload }) {
   const [sub, setSub] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const jobActive = !!(state && state.job && state.job.active);
+  useEffect(() => {                       // kým generovanie na pozadí beží, stav sa obnovuje
+    if (!jobActive) return undefined;
+    const id = setInterval(reload, 4000);
+    return () => clearInterval(id);
+  }, [jobActive]);
   if (!state) return null;
   const forced = state.forced;
+  const job = state.job;
+  const place = (cat, subcat) => `${category(cat || "")}${subcat ? ` › ${category(subcat)}` : ""}`;
 
   async function send(method) {
     setBusy(true); setMsg("");
@@ -224,6 +233,44 @@ function NextTaskCard({ uid, state, reload }) {
         <div className="admin-muted ul-admin-next__note">
           {tr("adminUL.next.note", "Platí jednorazovo: keď študent klikne na ďalšiu úlohu, nevyberie sa z databázy, ale vygeneruje ju model (podľa jeho chýb). Ak generovanie zlyhá, dostane úlohu z databázy; výsledok je v logu úlohy.")}
           {state.open_task && ` ${tr("adminUL.next.openTask", "Študent má rozpracovanú úlohu – nastavenie sa použije až pri ďalšej (rozpracovanú môžeš vymazať).")}`}
+        </div>
+      )}
+      {state.generation_enabled && (
+        <div className="ul-admin-bg">
+          <div className="ul-admin-bg__head">
+            <span className="ul-admin-next__title">{tr("adminUL.bg.title", "Generovanie na pozadí")}</span>
+            <button className="btn btn--secondary btn--sm" onClick={reload}>{tr("adminUL.bg.refresh", "Obnoviť")}</button>
+          </div>
+          {!state.prefetch_enabled && (
+            <div className="admin-muted">{tr("adminUL.bg.off", "Vypnuté (AI_TASKGEN_PREFETCH=false): úloha sa generuje, až keď je potrebná, a študent na ňu čaká.")}</div>
+          )}
+          <div className="ul-admin-bg__row">
+            <span className="admin-muted">{tr("adminUL.bg.now", "Stav")}:</span>{" "}
+            {!job ? tr("adminUL.bg.none", "zatiaľ nič") : (
+              <span className={job.active ? "ul-generated" : undefined}>
+                {tr(`adminUL.bg.status.${job.status}`, job.status)}
+                {job.category ? ` – ${place(job.category, job.subcategory)}` : ""}
+                {job.mistake ? ` (${job.mistake_label || job.mistake})` : ""}
+                {job.trigger ? ` [${tr(`adminUL.bg.trigger.${job.trigger}`, job.trigger)}]` : ""}
+                {job.question_id ? ` Q#${job.question_id}` : ""}
+                {job.reason ? `, ${tr(`adminUL.bg.reason.${job.reason}`, job.reason)}` : ""}
+                {job.seconds != null ? `, ${job.seconds} s` : ""}
+                {job.error ? `, ${job.error}` : ""}
+                {job.started_at ? ` · ${when(job.started_at)}` : ""}
+              </span>
+            )}
+          </div>
+          <div className="ul-admin-bg__row">
+            <span className="admin-muted">{tr("adminUL.bg.ready", "Pripravené úlohy")}:</span>{" "}
+            {state.ready.length === 0 ? tr("adminUL.bg.none", "zatiaľ nič") : state.ready.map((q) => (
+              <span key={q.id} className="ul-admin-bg__chip">{`Q#${q.id} ${place(q.category, q.subcategory)}${q.mistake_label ? ` (${q.mistake_label})` : ""}`}</span>
+            ))}
+          </div>
+          {state.warmup_left > 0 && (
+            <div className="ul-admin-bg__row admin-muted">
+              {tr("adminUL.bg.warmup", "Prvé úlohy sú len z databázy: ešte {n} z {m}.").replace("{n}", state.warmup_left).replace("{m}", state.warmup_tasks)}
+            </div>
+          )}
         </div>
       )}
       {msg && <div className="ul-admin-next__error">{msg}</div>}

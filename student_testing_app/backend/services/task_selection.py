@@ -45,6 +45,8 @@ class Plan:
     level: str = None                   # ako sa úloha našla (do logu)
     draws: dict = field(default_factory=dict)              # θ podkategórií (do logu)
     forced: bool = False                # admin nastavil "ďalšia úloha sa vygeneruje"
+    waited: float = None                # študent čakal na generovanie (s)
+    wait_result: str = None             # čakanie: "ready" | "timeout" | "failed"
 
     def log(self):
         out = {"category": self.category, "subcategory": self.subcategory,
@@ -52,6 +54,8 @@ class Plan:
                "subcategory_draws": {k: round(v, 3) for k, v in self.draws.items()}}
         if self.forced:
             out["forced"] = True
+        if self.waited is not None:
+            out.update(waited_s=round(self.waited, 1), wait_result=self.wait_result)
         return out
 
 
@@ -108,6 +112,17 @@ def seen_question_ids(student_id):
             .filter(StudentAnswer.student_id == student_id)}
     return seen | {r[0] for r in db.session.query(TaskAssignment.question_id)
                    .filter(TaskAssignment.student_id == student_id)}
+
+
+def seen_instructions(student_id, category, subcategory, limit=8):
+    """Zadania úloh z podkategórie, ktoré študent už mal (model má vymyslieť niečo iné)."""
+    seen = seen_question_ids(student_id)
+    if not seen:
+        return []
+    rows = (Question.query.filter(Question.id.in_(seen), Question.category == category,
+                                  Question.subcategory == subcategory)
+            .order_by(Question.id.desc()).with_entities(Question.instruction).limit(limit))
+    return [r[0] for r in rows]
 
 
 def _unseen(seen, **filters):
@@ -224,6 +239,12 @@ def plan(student_id, category, seen, can_generate, rng=random, force=None):
     if p.question is None and not can_generate:
         return fallback(p, seen)
     return p
+
+
+def plan_for(student_id, category, subcategory):
+    """Plán pre zadanú podkategóriu (typ chyby podľa profilu) - na generovanie, bez hľadania v DB."""
+    kind, examples = mistake_profile(student_id, category, subcategory)
+    return Plan(category=category, subcategory=subcategory, mistake=kind, mistake_examples=examples)
 
 
 def fallback(p, seen):

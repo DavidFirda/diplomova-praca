@@ -27,7 +27,7 @@ from models import db, Question
 from services.knowledge import hint_credit, pomdp_history, topic_mastery
 from models_ulohy import TaskAssignment, TaskAttempt, TaskEvent
 from services import integrity as integrity_check
-from services import mistakes, task_agent, task_generator, task_selection
+from services import mistakes, task_agent, task_generator, task_prefetch, task_selection
 from services.capture_output import RunnerUnavailable, capture_output, compare_outputs, expected_output
 from services.extract_starter_code import extract_starter_code
 from services.task_feedback import build_feedback, feedback_payload
@@ -60,77 +60,233 @@ def last_attempt(assignment):
             .order_by(TaskAttempt.attempt_no.desc()).first())
 
 
-def _seen_instructions(student_id, category, subcategory, limit=8):
-    """Zadania úloh z podkategórie, ktoré študent už mal (model má vymyslieť niečo iné)."""
+class Pending:
+    """Študent čaká, kým model dogeneruje úlohu (/next vráti 202, frontend sa o retry_after s opýta znova)."""
+
+    def __init__(self, reason, retry_after=None):
+        self.reason = reason
+        self.retry_after = retry_after or task_prefetch.POLL_S
+
+
+def _forced_wait(student_id, category, force, seen):
+    """Admin nastavil "ďalšia úloha sa vygeneruje": generuje sa na pozadí a študent počká."""
+    wait_s = task_prefetch._job_ttl()
+    if not task_prefetch.job_active(task_prefetch.get_job(student_id)):
+        plan = task_selection.plan(student_id, category, seen, True, force=force)
+        if plan.subcategory and task_prefetch.request(student_id, "forced", plan=plan, force=True):
+            task_selection.clear_forced_generation(student_id)
+    # inak beží iné generovanie študenta - príznak ostáva, vynútené sa spustí po ňom
+    task_prefetch.set_pending(student_id, category, "forced", wait_s)
+    return Pending("forced")
+
+
+def _choose(student_id, seen, can_generate, warmup):
+    """
+    1.-4. Rozhodnutie o ďalšej úlohe: kategória = ťah POMDP, podkategória podľa úspešnosti,
+    typ chyby študenta a úloha z banky (task_selection.plan). Počas prvých WARMUP_TASKS úloh
+    len z DB (plan() vtedy skúsi aj zálohu).
+    """
+    selector = POMDPTaskSelector(
+        student_id=int(student_id), categories=CATEGORIES, history=pomdp_history(student_id),
+    )
+    category = selector.choose_category()
+    return task_selection.plan(student_id, category, seen, can_generate and not warmup)
+
+
+def _complete(student_id, plan, seen, can_generate, warmup):
+    """
+    5.-7. Ak rozhodnutá úloha nie je v banke: pripravená úloha študenta (vygenerovaná na pozadí)
+    -> čakanie na bežiace generovanie v tejto kategórii (Pending) -> záloha z DB.
+    (plán, None) alebo (None, Pending).
+    """
+    category = plan.category
+    if plan.question is not None or not can_generate:
+        return plan, None
+    if warmup:                                 # len z DB: plan() už skúsil aj zálohu
+        return _empty_db(student_id, category, seen, plan)
+
+    # 5. úloha, ktorú model pre študenta vygeneroval na pozadí (task_prefetch)
+    question = task_prefetch.ready_question(student_id, category, seen, plan.subcategory)
+    if question is not None:
+        plan.question, plan.level = question, "prefetched"
+        return plan, None
+
+    # 6. generovanie pre túto kategóriu práve beží -> študent chvíľu počká
+    job = task_prefetch.get_job(student_id)
+    if task_prefetch.job_active(job):
+        if job.get("category") in (None, category):
+            task_prefetch.set_pending(student_id, category, "wait", task_prefetch.WAIT_S)
+            return None, Pending("wait")
+    elif plan.subcategory:
+        if not task_prefetch.enabled():
+            # bez generovania na pozadí: úloha sa vygeneruje teraz a študent počká (pôvodné správanie)
+            task_prefetch.request(student_id, "needed", plan=plan)
+            task_prefetch.set_pending(student_id, category, "needed", task_prefetch._job_ttl())
+            return None, Pending("needed")
+        task_prefetch.request(student_id, "needed", plan=plan)   # vygeneruje sa na nabudúce
+
+    # 7. záloha z DB: podkategória bez ohľadu na typ chyby -> kategória -> iná kategória
+    task_selection.fallback(plan, seen)
+    return _empty_db(student_id, category, seen, plan)
+
+
+def _decided_plan(student_id, decision, seen):
+    """Plán z rozhodnutia po skončení predošlej úlohy (decide_next); úloha z banky, ak je stále nevidená."""
+    plan = task_selection.Plan(category=decision["category"], subcategory=decision.get("subcategory"),
+                               mistake=decision.get("mistake"), level=decision.get("level"),
+                               draws=decision.get("draws") or {})
+    qid = decision.get("question_id")
+    if qid and qid not in seen:
+        question = db.session.get(Question, qid)
+        if question is not None and question.active:
+            plan.question = question
+    if plan.question is None and plan.level not in (None, "none"):
+        plan.level = None
+    return plan
+
+
+def decide_next(student_id, finished):
+    """
+    Po skončení úlohy (POMDP už má výsledok) sa hneď rozhodne o ďalšej úlohe - ten istý výber
+    ako po kliknutí na "Ďalšia úloha", len skôr. Ak pre ňu nie je úloha v banke ani pripravená,
+    začne sa generovať na pozadí, kým si študent prezerá výsledok. Rozhodnutie použije start_task.
+    """
+    if task_selection.forced_generation(student_id):
+        return None                            # admin: ďalšia úloha sa vygeneruje (start_task)
+    lock_student(student_id)
     seen = task_selection.seen_question_ids(student_id)
-    if not seen:
-        return []
-    rows = (Question.query.filter(Question.id.in_(seen), Question.category == category,
-                                  Question.subcategory == subcategory)
-            .order_by(Question.id.desc()).with_entities(Question.instruction).limit(limit))
-    return [r[0] for r in rows]
+    can_generate = task_generator.enabled()
+    warmup = task_prefetch.in_warmup(student_id)
+    plan = _choose(student_id, seen, can_generate, warmup)
+    ready = None
+    if plan.question is None and can_generate and not warmup:
+        ready = task_prefetch.ready_question(student_id, plan.category, seen, plan.subcategory)
+        if ready is None and plan.subcategory and task_prefetch.enabled():
+            task_prefetch.request(student_id, "next", plan=plan)    # presne táto úloha
+    task_prefetch.set_decision(student_id, {
+        "after_assignment": finished.id, "category": plan.category, "subcategory": plan.subcategory,
+        "mistake": plan.mistake, "level": plan.level, "draws": plan.draws,
+        "question_id": plan.question.id if plan.question is not None else None,
+        "ready_id": ready.id if ready is not None else None,
+    })
+    return plan
+
+
+def _new_plan(student_id, seen, can_generate, decision=None):
+    """(plán, None) alebo (None, Pending). Nový výber: rozhodnutie -> banka -> pripravená -> čakanie -> záloha."""
+    force = task_selection.forced_generation(student_id) if can_generate else None
+    if force:
+        category = CATEGORY_OF[force["subcategory"]] if force.get("subcategory") else \
+            POMDPTaskSelector(student_id=int(student_id), categories=CATEGORIES,
+                              history=pomdp_history(student_id)).choose_category()
+        return None, _forced_wait(student_id, category, force, seen)
+    warmup = task_prefetch.in_warmup(student_id)
+    if decision is not None:
+        plan = _decided_plan(student_id, decision, seen)
+        if plan.question is None and warmup:
+            task_selection.fallback(plan, seen)
+    else:
+        plan = _choose(student_id, seen, can_generate, warmup)
+    return _complete(student_id, plan, seen, can_generate, warmup)
+
+
+def _empty_db(student_id, category, seen, plan):
+    """Ak ani záloha z DB nič nenašla (študent videl všetko), úloha sa vygeneruje a študent počká."""
+    if plan.question is not None:
+        return plan, None
+    gen = plan if plan.subcategory else task_selection.plan(student_id, category, seen, True)
+    if gen.subcategory and (task_prefetch.job_active(task_prefetch.get_job(student_id))
+                            or task_prefetch.request(student_id, "empty", plan=gen)):
+        task_prefetch.set_pending(student_id, category, "empty", task_prefetch._job_ttl())
+        return None, Pending("empty")
+    return plan, None
+
+
+def _age_ok(pending, job):
+    """Generovanie skončilo až po začiatku čakania (je to to, na ktoré študent čaká)."""
+    return (job.get("finished_at") or "") >= (pending.get("since") or "")
+
+
+def _resume_pending(student_id, pending, seen, can_generate):
+    """Študent čaká na generovanie (opakované /next): hotová úloha, ďalšie čakanie alebo záloha."""
+    category = pending["category"]
+    job = task_prefetch.get_job(student_id) or {}
+    # úloha z generovania, na ktoré študent čaká; pri vynútenom adminom len tá
+    question = None
+    if job.get("status") == "done" and job.get("question_id") and job["question_id"] not in seen \
+            and _age_ok(pending, job):
+        question = db.session.get(Question, job["question_id"])
+    if question is None and pending.get("reason") != "forced":
+        question = task_prefetch.ready_question(student_id, category, seen, job.get("subcategory"))
+    if question is None and can_generate and not task_prefetch.pending_expired(pending):
+        if task_prefetch.job_active(job):
+            return None, Pending(pending.get("reason"))
+        force = task_selection.forced_generation(student_id)
+        if force:          # vynútené čakalo, kým dobehne iné generovanie študenta
+            if force.get("subcategory"):
+                category = CATEGORY_OF[force["subcategory"]]
+            return None, _forced_wait(student_id, category, force, seen)
+    task_prefetch.clear_pending(student_id)
+    waited = task_prefetch.pending_seconds(pending)
+    if question is not None:
+        plan = task_selection.Plan(category=category, subcategory=question.subcategory,
+                                   mistake=job.get("mistake"), question=question, level="prefetched_wait",
+                                   forced=pending.get("reason") == "forced")
+        plan.waited, plan.wait_result = waited, "ready"
+        return plan, None
+    plan = task_selection.plan(student_id, category, seen, False)   # bez generovania, s fallbackom
+    plan.waited = waited
+    plan.wait_result = "timeout" if task_prefetch.job_active(job) else "failed"
+    return plan, None
 
 
 def start_task(student_id):
     """
-    (úloha, vytvorená_nová?). Rozpracovaná úloha pokračuje, inak sa vyberie nová:
-    POMDP -> kategória, services/task_selection.py -> podkategória, typ chyby a úloha z DB,
-    a ak vhodná nie je, services/task_generator.py ju vygeneruje (DB + CSV).
-    (None, False), ak už nie je z čoho vyberať.
-    Riadi aj zámok študenta: generovanie (desiatky sekúnd) beží mimo zámku a transakcie.
+    (úloha alebo Pending, vytvorená_nová?). Rozpracovaná úloha pokračuje, inak sa vyberie nová:
+    POMDP -> kategória, services/task_selection.py -> podkategória, typ chyby a úloha z banky;
+    ak vhodná nie je, úloha vygenerovaná pre študenta na pozadí (services/task_prefetch.py),
+    prípadne študent chvíľu počká na bežiace generovanie (Pending), inak záloha z DB.
+    (None, False), ak už nie je z čoho vyberať. Po pridelení sa na pozadí pripravuje ďalšia úloha.
     """
     lock_student(student_id)
     assignment = open_assignment(student_id)
     if assignment is not None:
         return assignment, False
 
-    apply_pending_pomdp(student_id)            # môže commitnúť -> zámok znova
+    applied = apply_pending_pomdp(student_id)  # môže commitnúť -> zámok znova
     lock_student(student_id)
 
-    selector = POMDPTaskSelector(
-        student_id=int(student_id), categories=CATEGORIES, history=pomdp_history(student_id),
-    )
-    category = selector.choose_category()      # 1. kategória = akcia POMDP
-    force = task_selection.forced_generation(student_id)   # admin: "ďalšia úloha sa vygeneruje"
-    if force and force.get("subcategory"):
-        category = CATEGORY_OF[force["subcategory"]]
     seen = task_selection.seen_question_ids(student_id)
     can_generate = task_generator.enabled()
-    plan = task_selection.plan(student_id, category, seen, can_generate, force=force)   # 2.-4.
-
-    generation = None
-    if plan.question is None and plan.subcategory and can_generate:
-        seen_instr = _seen_instructions(student_id, plan.category, plan.subcategory)
-        db.session.commit()                    # uvoľní zámok počas generovania
-        question, generation = task_generator.generate(plan, student_id, seen_instr)
-        lock_student(student_id)
-        assignment = open_assignment(student_id)
-        if assignment is not None:             # súbežná požiadavka medzitým otvorila úlohu
-            return assignment, False
-        seen = task_selection.seen_question_ids(student_id)
-        if question is not None and question.id not in seen:
-            plan.question, plan.level = question, "generated"
-    if plan.question is None:
-        task_selection.fallback(plan, seen)    # 5. bez generovania / generovanie zlyhalo
-    if plan.question is None:
+    pending = task_prefetch.get_pending(student_id)
+    if pending:
+        plan, wait = _resume_pending(student_id, pending, seen, can_generate)
+    else:
+        decision = task_prefetch.get_decision(student_id)
+        last = (TaskAssignment.query.filter_by(student_id=student_id)
+                .order_by(TaskAssignment.id.desc()).first())
+        if decision and (applied or last is None or decision.get("after_assignment") != last.id):
+            decision = None                    # neplatné (POMDP sa medzitým zmenil / iná úloha)
+        task_prefetch.clear_decision(student_id)
+        plan, wait = _new_plan(student_id, seen, can_generate, decision)
+    if wait is not None:
+        return wait, False
+    if plan is None or plan.question is None:
         return None, False
 
     question = plan.question
-    if force:
-        task_selection.clear_forced_generation(student_id)   # jednorazové (zapíše sa s úlohou)
     assignment = TaskAssignment(
         student_id=student_id, question_id=question.id,
         category=question.category, strategy="pomdp",
     )
     db.session.add(assignment)
     db.session.flush()
-    if generation is not None:
-        log_event(student_id, "task_generated" if plan.level == "generated" else "task_generation_failed",
-                  assignment, payload=generation)
     log_event(student_id, "task_assigned", assignment, payload={
         **plan.log(), "subcategory": question.subcategory, "source": question.source,
         "question_mistake_type": question.mistake_type,
+        "generated_for_student": question.generated_for == student_id if question.generated_for else None,
     })
+    task_prefetch.request(student_id, "assigned")   # ďalšia úloha sa pripravuje, kým študent rieši túto
     return assignment, True
 
 
@@ -229,6 +385,7 @@ def apply_pending_pomdp(student_id):
                .order_by(TaskAssignment.id).all())
     for assignment in pending:
         apply_pomdp(assignment)
+    return len(pending)
 
 
 # ------------------------------------------------------------
@@ -471,6 +628,8 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
             a.status, a.is_correct, a.solution_shown, a.finished_at = "failed", False, True, now
             finished = True
 
+    if mistake_type and not finished:
+        task_prefetch.request(student_id, "mistake")   # nový typ chyby -> odhad ďalšej úlohy znova
     log_event(student_id, "attempt_submitted", a, payload={
         "hints_used": a.hints_used,
         "attempt_no": attempt_no, "is_correct": correct,
@@ -499,6 +658,13 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
 
     if finished:
         apply_pomdp(a)
+        if a.pomdp_applied:
+            try:
+                decide_next(student_id, a)     # ďalšia úloha sa rozhodne hneď (POMDP už má výsledok)
+                db.session.commit()
+            except Exception:                  # rozhodne sa až po kliknutí na "Ďalšia úloha"
+                current_app.logger.exception("Rozhodnutie o ďalšej úlohe zlyhalo")
+                db.session.rollback()
 
     body = {
         "correct": correct, "final": finished, "counted": True, "attempt_no": attempt_no,

@@ -39,6 +39,7 @@ backend/
 │   ├── task_flow.py        # Úlohy: stavový automat (pokusy, asistent, riešenie, POMDP)
 │   ├── task_selection.py   #   výber úlohy: podkategória (Thompson), profil chýb, DB alebo generovanie
 │   ├── task_generator.py   #   generovanie úlohy modelom (Ollama) + overenie v sandboxe
+│   ├── task_prefetch.py    #   generovanie na pozadí, kým študent rieši (vlákno, stav v app_settings)
 │   ├── generated_store.py  #   vygenerované úlohy aj v CSV (tvar final_dataset.csv)
 │   ├── mistakes.py         #   typy chýb (17, podľa rag_asistent/chyby.py) a ich rozpoznanie
 │   ├── task_feedback.py    #   spätná väzba k nesprávnemu pokusu (bez prezradenia riešenia)
@@ -117,24 +118,47 @@ má štyri kroky:
    Z posledných `PROFILE_TASKS = 5` úloh podkategórie (inak kategórie) sa vezme najčastejší
    typ; ak študent posledné `OVERCOME_STREAK = 2` úlohy vyriešil na prvý pokus bez nápovedy,
    chybu už prekonal a profil je prázdny.
-4. **Úloha z DB alebo generovanie** (`task_selection.plan`): najprv sa hľadá aktívna,
-   študentom **ešte nevidená** úloha s rovnakou kategóriou, podkategóriou a typom chyby
-   (`questions.mistake_type` = typ chyby v `IncorrectOutput`; pri úlohách z datasetu sa
-   určí staticky pri `flask bootstrap`). Ak profil nie je, stačí kategória + podkategória.
-   Ak taká úloha nie je, **vygeneruje sa** (`task_generator.py`, pozri hlavný README →
-   *Generovanie úloh*). Ak generovanie nejde (vypnuté, model nedostupný, úloha neprešla
-   kontrolou), použije sa nevidená úloha podkategórie → kategórie → inej kategórie.
+4. **Úloha z banky** (`task_selection.plan`): aktívna, študentom **ešte nevidená** úloha
+   s rovnakou kategóriou, podkategóriou a typom chyby (`questions.mistake_type` = typ chyby
+   v `IncorrectOutput`; pri úlohách z datasetu sa určí staticky pri `flask bootstrap`).
+   Ak profil nie je, stačí kategória + podkategória.
+5. **Úloha vygenerovaná na pozadí** (`services/task_prefetch.py`): ak v banke nie je, dostane
+   úlohu, ktorú mu model v tejto kategórii pripravil vopred (`questions.generated_for`).
+6. **Čakanie na generovanie**: ak pre túto kategóriu práve beží generovanie, študent počká
+   najviac `AI_TASKGEN_WAIT = 30` s (`/next` vracia 202, frontend ukazuje len „Generujem ďalšiu
+   úlohu…“ a pýta sa znova každé 2 s).
+7. **Záloha z DB**: nevidená úloha podkategórie → kategórie → inej kategórie. Chýbajúca úloha
+   sa zároveň začne generovať na pozadí na nabudúce.
+
+Prvých `AI_TASKGEN_WARMUP = 5` úloh študenta je **len z DB** (bez čakania na model; profil chýb
+sa ešte len skladá) - na pozadí sa medzitým pripravujú úlohy na ďalej.
+
+**Generovanie na pozadí** (`task_prefetch.py`) - kým študent rieši úlohu:
+
+- *pri pridelení úlohy a po nesprávnom pokuse* sa úloha pripraví do najpravdepodobnejšej slabej
+  kategórie POMDP (`POMDPTaskSelector.likely_categories`, bez zmeny stavu), ktorá ešte nemá
+  pripravenú úlohu ani vhodnú úlohu v banke; najviac 3 pripravené úlohy na študenta,
+- *po skončení úlohy* (POMDP už pozná výsledok) sa o ďalšej úlohe **rozhodne hneď**
+  (`task_flow.decide_next` - ťah POMDP, podkategória, typ chyby; ten istý výber ako po kliknutí,
+  len skôr) a ak pre ňu nie je úloha, začne sa generovať presne táto,
+- generuje sa vo vlákne po commite; pre študenta najviac 1 generovanie (nová informácia počas
+  neho -> po ňom sa odhad zopakuje), spolu najviac `AI_TASKGEN_PREFETCH_PARALLEL` generovaní,
+  AI asistent má prednosť (generovanie počká, kým študenti píšu asistentovi),
+- stav je v `app_settings` (`taskgen_job_<id>`, `taskgen_next_<id>`, `taskgen_pending_<id>`),
+  bežiace generovanie zapisuje každých 15 s tep - po reštarte backendu sa nečaká na mŕtve.
 
 Admin môže na stránke `/admin-user-ulohy?uid=<id>` nastaviť, že **ďalšia úloha študenta sa
-vygeneruje** (jednorazovo, voliteľne v zvolenej podkategórii) - úloha z DB sa vtedy nehľadá.
-Príznak je v `app_settings` (`taskgen_force_<id>`) a zmaže sa pri ďalšej pridelenej úlohe;
-v logu je `task_assigned.forced = true`.
+vygeneruje** (jednorazovo, voliteľne v zvolenej podkategórii) - úloha z DB sa vtedy nehľadá
+a študent počká na vygenerovanú. Príznak je v `app_settings` (`taskgen_force_<id>`); v logu je
+`task_assigned.forced = true`. Na tej istej stránke je vidieť aj generovanie na pozadí
+(čo sa generuje, pripravené úlohy, koľko úloh z DB ešte ostáva).
 
 Študent **nikdy nedostane tú istú úlohu dvakrát** (kontrola cez `task_assignments`).
 Vygenerovaná úloha sa uloží do `questions` (`source = "generated"`, ID od 900001) aj do CSV,
 takže ďalší študenti ju dostanú z DB bez volania modelu. Každý výber sa loguje ako udalosť
-`task_assigned` (úroveň výberu, podkategória, typ chyby študenta a úlohy), generovanie ako
-`task_generated` / `task_generation_failed` - admin to vidí na `/admin-user-ulohy?uid=<id>`.
+`task_assigned` (úroveň výberu, podkategória, typ chyby študenta a úlohy, prípadne ako dlho
+študent čakal), generovanie na pozadí ako `task_prefetch` (spúšťač, výsledok, trvanie) - admin
+to vidí na `/admin-user-ulohy?uid=<id>`.
 Pravidlá (konštanty v `task_flow.py`):
 
 - študent má `MAX_ATTEMPTS = 5` pokusov; prvý robí bez pomoci,

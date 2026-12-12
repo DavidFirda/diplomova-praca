@@ -67,8 +67,9 @@ def current():
 @ulohy_bp.route("/next", methods=["POST"])
 @login_required
 def next_task():
-    """Rozpracovaná úloha pokračuje, inak POMDP vyberie ďalšiu (prípadne ju model vygeneruje,
-    vtedy požiadavka trvá dlhšie - frontend ukazuje, že sa úloha pripravuje)."""
+    """Rozpracovaná úloha pokračuje, inak POMDP vyberie ďalšiu. Ak študent čaká, kým model
+    dogeneruje úlohu (services/task_prefetch.py), odpoveď je 202 {"preparing": "generate"}
+    a frontend sa o retry_after s opýta znova (medzitým ukazuje len "generujem úlohu")."""
     denied = _pretest_required()
     if denied:
         return denied
@@ -76,8 +77,11 @@ def next_task():
     lang = normalize_lang(_json().get("lang"))
 
     try:
-        # zámok študenta si riadi start_task (generovanie úlohy beží mimo neho)
         assignment, _ = task_flow.start_task(student_id)
+        if isinstance(assignment, task_flow.Pending):
+            db.session.commit()        # stav čakania (taskgen_pending_<id>), spustí generovanie
+            return jsonify({"preparing": "generate", "reason": assignment.reason,
+                            "retry_after": assignment.retry_after}), 202
         if assignment is None:
             db.session.rollback()
             return jsonify({"error": tt(lang, "no_tasks"), "error_key": "ul.noTasks"}), 404

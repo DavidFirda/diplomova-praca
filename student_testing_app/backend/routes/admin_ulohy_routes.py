@@ -19,7 +19,7 @@ from services.task_feedback import feedback_message
 from services import task_flow
 from services.task_log import log_event
 from services.i18n import L, current_lang
-from services import mistakes, task_generator, task_selection
+from services import mistakes, task_generator, task_prefetch, task_selection
 from taxonomy import TAXONOMY, CATEGORY_OF
 
 admin_ulohy_bp = Blueprint("admin_ulohy", __name__)
@@ -135,11 +135,22 @@ def user_ulohy(user_id):
 def _next_task_state(user_id, assignments=None):
     if assignments is None:
         assignments = TaskAssignment.query.filter_by(student_id=user_id).all()
+    job = task_prefetch.get_job(user_id)
     return {
         "forced": task_selection.forced_generation(user_id),
         "generation_enabled": task_generator.enabled(),
         "open_task": any(a.status == "open" for a in assignments),
         "taxonomy": [[cat, list(subs)] for cat, subs in TAXONOMY],
+        # generovanie na pozadí (services/task_prefetch.py)
+        "prefetch_enabled": task_prefetch.enabled(),
+        "job": {**job, "active": task_prefetch.job_active(job),
+                "mistake_label": mistakes.label(job["mistake"], current_lang()) if job.get("mistake") else None}
+               if job else None,
+        "ready": [{"id": q.id, "category": q.category, "subcategory": q.subcategory,
+                   "mistake_type": q.mistake_type, "mistake_label": mistakes.label(q.mistake_type, current_lang()) if q.mistake_type else None}
+                  for q in task_prefetch.ready_questions(user_id)],
+        "warmup_left": task_prefetch.warmup_left(user_id),
+        "warmup_tasks": task_prefetch.WARMUP_TASKS,
     }
 
 

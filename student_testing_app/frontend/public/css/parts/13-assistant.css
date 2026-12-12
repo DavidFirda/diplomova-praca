@@ -168,6 +168,13 @@
   border-radius: var(--radius-sm); background: var(--primary-soft); color: var(--text); font-size: 0.875rem;
 }
 .ul-preparing .ul-typing { padding: 4px 2px; }
+/* generovanie: študent vidí len tento stav (predošlá úloha je skrytá) */
+.ul-preparing--generate {
+  flex-direction: column; justify-content: center; text-align: center; gap: 12px;
+  min-height: 220px; margin: 8px 0; padding: 28px 20px; font-size: 1rem;
+}
+.ul-preparing--generate strong { display: block; font-size: 1.05rem; }
+.ul-preparing__sub { display: block; margin-top: 6px; color: var(--text-muted, var(--text)); font-size: 0.875rem; }
 .ul-generated {
   display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
   background: var(--primary-soft); color: var(--primary); font-size: 0.75rem; font-weight: 600; cursor: help;

@@ -57,6 +57,7 @@ class Question(db.Model):
     mistake_type = db.Column(db.String(40))      # typ chyby v incorrect_output (services/mistakes.py)
     generation_json = db.Column(db.Text)         # generované: model, pre koho, kontrola, ...
     created_at = db.Column(db.DateTime)          # generované: kedy vznikla
+    generated_for = db.Column(db.Integer, index=True)   # generované na pozadí: pre ktorého študenta
 
     __table_args__ = (db.Index("ix_questions_category_subcategory", "category", "subcategory"),)
 

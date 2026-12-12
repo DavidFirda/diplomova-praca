@@ -1,16 +1,16 @@
 {
   "policy": {
     "General Concepts": {
-      "alpha": 0.8573749999999999,
-      "beta": 3.709875
+      "alpha": 1.81450625,
+      "beta": 3.52438125
     },
     "Data Types": {
-      "alpha": 1.8073749999999997,
-      "beta": 2.7598749999999996
+      "alpha": 2.71700625,
+      "beta": 2.6218812499999995
     },
     "Functions": {
-      "alpha": 3.3243812499999996,
-      "beta": 2.0145062499999997
+      "alpha": 3.9081621874999994,
+      "beta": 2.1637809374999994
     },
     "Object-Oriented Programming": {
       "alpha": 3.709875,
@@ -19,16 +19,16 @@
   },
   "reward": {
     "General Concepts": {
-      "correct": 0.0,
+      "correct": 1.0,
       "incorrect": 3.0
     },
     "Data Types": {
-      "correct": 1.0,
+      "correct": 2.0,
       "incorrect": 2.0
     },
     "Functions": {
-      "correct": 2.75,
-      "incorrect": 1.25
+      "correct": 3.5,
+      "incorrect": 1.5
     },
     "Object-Oriented Programming": {
       "correct": 3.0,
@@ -36,7 +36,7 @@
     }
   },
   "state": {
-    "category": "General Concepts",
+    "category": "Functions",
     "level": 1
   },
   "belief": [
@@ -46,7 +46,7 @@
       "p": 1.0
     }
   ],
-  "last_action": "Data Types",
+  "last_action": "General Concepts",
   "categories": [
     "General Concepts",
     "Data Types",
@@ -54,8 +54,8 @@
     "Object-Oriented Programming"
   ],
   "rewards": {
-    "count": 1,
-    "total": -1.0,
+    "count": 4,
+    "total": -4.0,
     "last": -1.0
   }
 }

@@ -138,7 +138,12 @@ docker compose exec backend sh -c "cd /app/backend && flask --app app ai search 
 
 V **Úlohách** sa nová úloha generuje modelom len vtedy, keď v DB nie je vhodná nevidená úloha
 pre kategóriu (vyberá POMDP), podkategóriu (podľa úspešnosti) a typ chyby, ktorú študent robí.
-Postup je prevzatý z experimentu `rag_asistent/gen_eval.py` (režim *s profilom*):
+Generuje sa **na pozadí, kým študent rieši aktuálnu úlohu** (`backend/services/task_prefetch.py`):
+počas riešenia sa pripravujú úlohy do najpravdepodobnejších slabých kategórií a hneď po skončení
+úlohy sa o ďalšej rozhodne a prípadne sa začne generovať. Študent tak väčšinou nečaká; ak úloha
+ešte nie je hotová, počká najviac 30 s (vidí len „Generujem ďalšiu úlohu…“), inak dostane úlohu
+z DB. Prvých 5 úloh je vždy z DB. Postup generovania je prevzatý z experimentu
+`rag_asistent/gen_eval.py` (režim *s profilom*):
 
 - model dostane 3 úlohy z datasetu z tej istej podkategórie ako vzor (rovnaký tvar a štýl ako
   `final_dataset.csv`: anglické zadanie, `Input`, `Output` = riešenie, `IncorrectOutput` = chybný kód
@@ -151,8 +156,8 @@ Postup je prevzatý z experimentu `rag_asistent/gen_eval.py` (režim *s profilom
   Pri štarte (`flask bootstrap`) sa úlohy z CSV doplnia do DB, ak tam chýbajú (napr. nová DB).
   Priečinok je volume `GENERATED_MOUNT` a **nejde na git**.
 
-Generovanie trvá podľa modelu desiatky sekúnd (študent vidí „Pripravujem úlohu…“). Úlohy sa dajú
-vygenerovať aj vopred, napr. aby každá podkategória mala aspoň 10 úloh:
+Jedno generovanie trvá podľa modelu desiatky sekúnd. Úlohy sa dajú vygenerovať aj vopred
+(zásoba pre všetkých), napr. aby každá podkategória mala aspoň 10 úloh:
 
 ```bash
 docker compose exec backend sh -c "cd /app/backend && flask --app app ai generate-tasks --missing 10"
@@ -167,6 +172,14 @@ docker compose exec backend sh -c "cd /app/backend && flask --app app ai generat
 | `AI_TASKGEN_TEMPERATURE` | `0.7` | vyššia = rozmanitejšie úlohy |
 | `AI_TASKGEN_TIMEOUT` | `180` | najdlhší čas na jednu úlohu (s); potom sa vyberie úloha z datasetu |
 | `GENERATED_TASKS_CSV` | `data/generated/generated_tasks.csv` | cesta k CSV (v Dockeri nastavené v compose) |
+| `AI_TASKGEN_PREFETCH` | `true` | generovanie na pozadí; `false` = úloha sa generuje, až keď treba, a študent čaká |
+| `AI_TASKGEN_PREFETCH_PARALLEL` | `1` | koľko generovaní na pozadí naraz (pre všetkých študentov) |
+| `AI_TASKGEN_WARMUP` | `5` | prvých N úloh študenta len z DB |
+| `AI_TASKGEN_WAIT` | `30` | najdlhšie čakanie študenta na bežiace generovanie (s), potom úloha z DB |
+
+Ollama spracúva požiadavky jedného modelu predvolene postupne, takže generovanie môže na chvíľu
+zdržať odpoveď AI asistenta. Generovanie preto čaká, kým študenti asistentovi nepíšu; ak to nestačí,
+nastav v Ollame `OLLAMA_NUM_PARALLEL=2` (asistent a generovanie bežia súčasne).
 
 ---
 
