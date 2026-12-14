@@ -281,3 +281,62 @@ def register_cli(app):
         seed_admin()
         sync_exercises()
         click.echo("bootstrap hotový")
+
+    @app.cli.command("recompute-rewards")
+    @click.option("--student", "student_ids", type=int, multiple=True,
+                  help="ID študenta (dá sa zopakovať); bez neho všetci študenti s úlohami")
+    def recompute_rewards(student_ids):
+        """Prepočíta odmeny POMDP pri skončených úlohách podľa modelu študenta
+        (po zmene parametrov v algorithms/student_model.py alebo pre úlohy spred modelu)."""
+        from services import student_model
+        changed = student_model.recompute_rewards(list(student_ids) or None)
+        db.session.commit()
+        click.echo(f"prepočítané odmeny: {changed} úloh")
+
+    @app.cli.command("student-model-eval")
+    @click.option("--student", "student_ids", type=int, multiple=True, help="ID študenta (dá sa zopakovať)")
+    @click.option("--json", "as_json", is_flag=True, help="výstup ako JSON")
+    def student_model_eval(student_ids, as_json):
+        """Presnosť modelu študenta: AUC, RMSE, log-loss a kalibrácia predikcie úspechu na 1. pokus."""
+        import json as _json
+        from services import student_model
+        result = student_model.evaluate(list(student_ids) or None)
+        if as_json:
+            click.echo(_json.dumps(result, ensure_ascii=False, indent=2))
+            return
+        def line(name, m):
+            if not m.get("n"):
+                return f"{name:32} bez dát"
+            return (f"{name:32} n={m['n']:5}  AUC={m['auc'] if m['auc'] is not None else '-':>6}  "
+                    f"RMSE={m['rmse']:.3f}  log-loss={m['logloss']:.3f}")
+        click.echo(f"študenti: {result['students']}")
+        click.echo(line("spolu", result["all"]))
+        for cat, m in result["categories"].items():
+            click.echo(line(cat, m))
+        for b in result["all"].get("calibration", []):
+            click.echo(f"  kôš {b['bin']}: predikcia {b['predicted']:.2f}, skutočnosť {b['observed']:.2f} (n={b['n']})")
+
+    @app.cli.command("student-model-fit")
+    @click.option("--min-obs", type=int, default=30, help="min. počet pozorovaní kategórie na dopasovanie")
+    @click.option("--write", is_flag=True, help="uložiť do data/student_model_params.json (model ich začne používať)")
+    def student_model_fit(min_obs, write):
+        """Dopasuje P(L0), T, G, S po kategóriách z doterajších výsledkov (G, S ≤ 0,3)."""
+        from services import student_model
+        result = student_model.fit_params(min_obs=min_obs, log=click.echo)
+        if write:
+            student_model.write_params(result)
+            click.echo(f"uložené: {student_model.PARAMS_FILE} - odmeny sa prepočítajú príkazom recompute-rewards")
+        else:
+            click.echo("(bez --write sa nič neuložilo)")
+
+    @app.cli.command("student-model-export")
+    @click.option("--out", "out_path", required=True, help="cieľový JSON (bez identít študentov)")
+    def student_model_export(out_path):
+        """Sekvencie výsledkov (koncept, 1. pokus, predikcia BKT) na porovnanie s DKT."""
+        import json as _json
+        from services import student_model
+        data = student_model.export_sequences()
+        with open(out_path, "w", encoding="utf-8") as f:
+            _json.dump(data, f, ensure_ascii=False)
+        click.echo(f"{len(data['students'])} študentov -> {out_path} "
+                   f"(python simulations/DKT_vs_BKT.py --data {out_path})")

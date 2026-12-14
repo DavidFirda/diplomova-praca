@@ -102,7 +102,14 @@ function TrendChart({ knowledge }) {
               title: (items) => {
                 const p = timeline[items[0].dataIndex];
                 const sub = p.subcategory ? ` › ${category(p.subcategory)}` : "";
-                return [`#${p.n} · ${sourceLabel(tr, p.source)} · ${category(p.category)}${sub}`, resultLabel(tr, p.result)];
+                const lines = [`#${p.n} · ${sourceLabel(tr, p.source)} · ${category(p.category)}${sub}`, resultLabel(tr, p.result)];
+                // odmena POMDP = zmena odhadu zvládnutia (model študenta)
+                if (p.reward != null) {
+                  const r = p.reward > 0 ? `+${p.reward}` : `${p.reward}`;
+                  const change = p.concept_before != null ? ` (${p.concept_before} → ${p.concept_after} %)` : "";
+                  lines.push(`${tr("stats.reward", "odmena POMDP")} ${r}${change}`);
+                }
+                return lines;
               },
               label: (item) => ` ${item.dataset.label}: ${item.parsed.y} %`,
             },
@@ -149,7 +156,10 @@ function CategoryRow({ row, index }) {
           <svg className="know-cat__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
         </div>
         <Bar percent={row.percent} color={color} />
-        <div className="know-cat__meta">{sourcesText(tr, row)}</div>
+        <div className="know-cat__meta">
+          {sourcesText(tr, row)}
+          {row.items > 0 && row.estimate != null && ` · ${tr("stats.modelEstimate", "odhad zvládnutia")} ${row.estimate} %`}
+        </div>
       </summary>
       <div className="know-subs">
         {row.subcategories.map((s) => (
@@ -159,7 +169,12 @@ function CategoryRow({ row, index }) {
               <span className="know-sub__pct">{s.percent == null ? "–" : `${s.percent} %`}</span>
             </div>
             <Bar percent={s.percent} color={color} thin />
-            <div className="know-cat__meta">{sourcesText(tr, s)}</div>
+            <div className="know-cat__meta">
+              {sourcesText(tr, s)}
+              {s.observed && s.mastery != null && ` · ${tr("stats.modelEstimate", "odhad zvládnutia")} ${s.mastery} %`}
+              {s.stagnation && ` · ${tr("stats.stagnation", "bez zlepšenia")}`}
+              {s.review && ` · ${tr("stats.review", "na zopakovanie")}`}
+            </div>
           </div>
         ))}
       </div>
@@ -237,7 +252,7 @@ export default function Stats() {
             <div className="know-list">
               {k.categories.map((row, i) => <CategoryRow key={row.category} row={row} index={i} />)}
             </div>
-            <div className="stats-note">{tr("stats.catHint", "")} {t("stats.scoreNote")}</div>
+            <div className="stats-note">{tr("stats.catHint", "")} {t("stats.scoreNote")} {tr("stats.modelNote", "")}</div>
           </div>
         )}
 

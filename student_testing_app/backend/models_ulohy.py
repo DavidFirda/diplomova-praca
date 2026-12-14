@@ -40,6 +40,7 @@ class TaskAssignment(db.Model):
     last_hint_wrong = db.Column(db.Integer, nullable=False, default=0)
     agent_opened = db.Column(db.Boolean, nullable=False, default=False)
     solution_shown = db.Column(db.Boolean, nullable=False, default=False)
+    gave_up = db.Column(db.Boolean, nullable=False, default=False)   # študent zvolil "Neviem"
 
     is_correct = db.Column(db.Boolean, nullable=True)          # None kým je úloha otvorená
     solved_on_attempt = db.Column(db.Integer, nullable=True)   # na koľký pokus vyriešil
@@ -73,6 +74,7 @@ class TaskAttempt(db.Model):
     feedback_kind = db.Column(db.String(30), nullable=True)
     feedback_json = db.Column(db.Text, nullable=True)           # {"kind", "params", "message"}
     mistake_type = db.Column(db.String(40), nullable=True)      # typ chyby (services/mistakes.py)
+    self_confidence = db.Column(db.String(10), nullable=True)   # "sure" | "unsure" (voľba pred odoslaním)
     # kontrola originality (services/integrity.py): metriky písania, dôvody, potvrdenie študenta
     integrity_json = db.Column(db.Text, nullable=True)
     integrity_flag = db.Column(db.Boolean, nullable=False, default=False)   # red flag

@@ -106,8 +106,20 @@ def submit():
         return jsonify({"error": L("Chýba ID úlohy.", "Missing task ID.")}), 400
     status, body = task_flow.submit_attempt(
         current_user.id, assignment_id, data.get("code") or "", normalize_lang(data.get("lang")),
-        integrity=data.get("integrity"),
+        integrity=data.get("integrity"), confidence=data.get("confidence"),
     )
+    return jsonify(body), status
+
+
+@ulohy_bp.route("/give-up", methods=["POST"])
+@login_required
+def give_up():
+    """Tlačidlo Neviem: úloha sa uzavrie ako nevyriešená a ukáže sa riešenie."""
+    data = _json()
+    assignment_id = _assignment_id(data)
+    if assignment_id is None:
+        return jsonify({"error": L("Chýba ID úlohy.", "Missing task ID.")}), 400
+    status, body = task_flow.give_up(current_user.id, assignment_id, normalize_lang(data.get("lang")))
     return jsonify(body), status
 
 

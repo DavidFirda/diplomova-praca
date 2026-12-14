@@ -1,12 +1,13 @@
 # ============================================================
 # AdaptPy - výber ďalšej úlohy (Úlohy, samoštúdium).
 #
-#   1. KATEGÓRIA      vyberá POMDP (algorithms/pomdp_task_selector.py) - slabá kategória.
-#   2. PODKATEGÓRIA   Thompsonovo vzorkovanie podľa úspešnosti študenta v podkategóriách:
-#                     pre každú sa vylosuje θ ~ Beta(1 + úspech, 1 + neúspech) a vyhrá
-#                     najnižšie θ. Slabé podkategórie vyhrávajú často, neskúšané (Beta(1,1))
-#                     tiež - takže sa postupne dostane na všetky podkategórie, aj na tie,
-#                     ktoré v datasete nemajú úlohy (vtedy sa úloha vygeneruje).
+#   1. KATEGÓRIA      vyberá POMDP nad modelom študenta (algorithms/pomdp_task_selector.py):
+#                     koncept s najvyššou vyžrebovanou očakávanou odmenou (= očakávaným učením).
+#   2. PODKATEGÓRIA   koncept z toho istého ťahu POMDP (rovnaké vzorky); ak preň nie je úloha,
+#                     ďalší najlepší v kategórii. Bez vzoriek (generovanie na pozadí) sa vyžrebujú
+#                     znova z modelu študenta (services/student_model.py). Slabé a málo preskúmané
+#                     koncepty vyhrávajú často, takže sa postupne dostane na všetky podkategórie,
+#                     aj na tie, ktoré v datasete nemajú úlohy (vtedy sa úloha vygeneruje).
 #   3. TYP CHYBY      najčastejší typ chyby v nesprávnych pokusoch posledných úloh študenta
 #                     v tejto podkategórii (inak v kategórii) - services/mistakes.py; ak posledné
 #                     dve úlohy vyriešil na prvý pokus bez nápovedy, chyba sa berie za prekonanú.
@@ -27,7 +28,7 @@ from datetime import datetime, timezone
 
 from models import db, AppSetting, Question, StudentAnswer
 from models_ulohy import TaskAssignment, TaskAttempt
-from services import knowledge, mistakes
+from services import mistakes, student_model
 from taxonomy import CATEGORIES, CATEGORY_OF, SUBCATEGORIES
 
 PROFILE_TASKS = 5           # typ chyby sa určuje z posledných N úloh podkategórie (kategórie)
@@ -43,7 +44,9 @@ class Plan:
     mistake_examples: list = field(default_factory=list)   # pokusy s touto chybou (pre prompt)
     question: Question = None           # nájdená úloha z DB
     level: str = None                   # ako sa úloha našla (do logu)
-    draws: dict = field(default_factory=dict)              # θ podkategórií (do logu)
+    draws: dict = field(default_factory=dict)              # vzorky hodnôt podkategórií (do logu)
+    predicted: float = None             # predikovaná P(úspech) zvolenej úlohy (model študenta)
+    difficulty: float = None            # obťažnosť δ zvolenej úlohy (z výsledkov ostatných)
     forced: bool = False                # admin nastavil "ďalšia úloha sa vygeneruje"
     waited: float = None                # študent čakal na generovanie (s)
     wait_result: str = None             # čakanie: "ready" | "timeout" | "failed"
@@ -52,6 +55,8 @@ class Plan:
         out = {"category": self.category, "subcategory": self.subcategory,
                "mistake": self.mistake, "selection": self.level,
                "subcategory_draws": {k: round(v, 3) for k, v in self.draws.items()}}
+        if self.predicted is not None:
+            out.update(predicted_success=round(self.predicted, 3), difficulty=round(self.difficulty or 0.0, 3))
         if self.forced:
             out["forced"] = True
         if self.waited is not None:
@@ -140,27 +145,38 @@ def _random(query):
     return db.session.get(Question, random.choice(ids)) if ids else None
 
 
-# ------------------------------------------------------------
-# 2. Podkategória podľa úspešnosti
-# ------------------------------------------------------------
-def subcategory_stats(student_id, category):
-    """{podkategória: (počet výsledkov, súčet výsledkov 0-1)} z predtestu, testov a úloh."""
-    stats = {sub: [0, 0.0] for sub in SUBCATEGORIES.get(category, [])}
-    for item in knowledge.evidence(student_id):
-        if item["category"] == category and item["subcategory"] in stats:
-            stats[item["subcategory"]][0] += 1
-            stats[item["subcategory"]][1] += item["result"]
-    return {sub: tuple(v) for sub, v in stats.items()}
+TOP_DIFFICULTY = 3          # náhodne z 3 úloh s P(úspech) najbližšie k cieľu
 
 
-def choose_subcategory(student_id, category, candidates, rng=random):
-    """Thompsonovo vzorkovanie: najnižšie θ ~ Beta(1 + úspech, 1 + neúspech) vyhráva."""
-    stats = subcategory_stats(student_id, category)
-    draws = {}
-    for sub in candidates:
-        n, score = stats.get(sub, (0, 0.0))
-        draws[sub] = rng.betavariate(1 + score, 1 + n - score)
-    return min(draws, key=draws.get), draws
+def _by_difficulty(student_id, query, model, kc, plan_, rng=random):
+    """
+    Výber obťažnosti v rámci témy (kap. 3.1.3): z nevidených úloh tá, ktorej predikovaná
+    P(úspech) = b (1 - S_q) + (1 - b) G_q je najbližšie k cieľu modelu (0,7; pri frustrácii
+    ľahšia, pri nude ťažšia). δ úlohy je z výsledkov ostatných študentov.
+    """
+    ids = [r[0] for r in query.with_entities(Question.id).all()]
+    if not ids:
+        return None
+    if model is None or kc not in model.category_of:
+        return db.session.get(Question, rng.choice(ids))
+    rng.shuffle(ids)                                   # rovnaké δ (napr. bez dát) -> náhodne
+    deltas = student_model.task_difficulties(student_id, ids)
+    ranked = model.choose_difficulty(kc, [(qid, deltas[qid]) for qid in ids])
+    qid, predicted = rng.choice(ranked[:TOP_DIFFICULTY])
+    plan_.predicted, plan_.difficulty = predicted, deltas[qid]
+    return db.session.get(Question, qid)
+
+
+# ------------------------------------------------------------
+# 2. Podkategória = koncept z ťahu POMDP (model študenta)
+# ------------------------------------------------------------
+def choose_subcategory(student_id, category, candidates, rng=random, model=None, draws=None):
+    """
+    (podkategória, {podkategória: vzorka očakávanej odmeny v p. b.}). Vyhráva najvyššia vzorka;
+    draws = vzorky z ťahu POMDP (rovnaký ťah určil kategóriu), inak sa vyžrebujú z modelu.
+    """
+    model = model or student_model.build(student_id).model
+    return model.choose_kc(category, candidates, draws, rng)
 
 
 # ------------------------------------------------------------
@@ -205,14 +221,16 @@ def mistake_profile(student_id, category, subcategory):
 # ------------------------------------------------------------
 # 1-4. Plán ďalšej úlohy
 # ------------------------------------------------------------
-def plan(student_id, category, seen, can_generate, rng=random, force=None):
+def plan(student_id, category, seen, can_generate, rng=random, force=None, model=None, draws=None):
     """
     Plán pre kategóriu od POMDP. Ak plan.question je None a can_generate, treba úlohu
     vygenerovať (services/task_generator.py); ak generovanie zlyhá, fallback().
     force = príznak od admina (forced_generation): úloha z DB sa nehľadá, rovno sa generuje;
     ak má podkategóriu, použije sa tá (kategóriu z nej určí volajúci).
+    model / draws = model študenta a vzorky z ťahu POMDP (inak sa model prepočíta).
     """
     subs = SUBCATEGORIES.get(category, [])
+    model = model or student_model.build(student_id).model
     forced_sub = (force or {}).get("subcategory")
     if force and can_generate and forced_sub in subs:
         candidates = [forced_sub]
@@ -223,7 +241,7 @@ def plan(student_id, category, seen, can_generate, rng=random, force=None):
     if not candidates:
         return Plan(category=category, subcategory=None, level="no_subcategory")
 
-    sub, draws = choose_subcategory(student_id, category, candidates, rng)
+    sub, draws = choose_subcategory(student_id, category, candidates, rng, model=model, draws=draws)
     kind, examples = mistake_profile(student_id, category, sub)
     p = Plan(category=category, subcategory=sub, mistake=kind, mistake_examples=examples, draws=draws,
              forced=bool(force) and can_generate)
@@ -231,10 +249,11 @@ def plan(student_id, category, seen, can_generate, rng=random, force=None):
         return p                         # question=None -> vygeneruje sa
 
     if kind:
-        p.question = _random(_unseen(seen, category=category, subcategory=sub, mistake_type=kind))
+        p.question = _by_difficulty(student_id, _unseen(seen, category=category, subcategory=sub, mistake_type=kind),
+                                    model, sub, p, rng)
         p.level = "bank_mistake" if p.question else None
     else:
-        p.question = _random(_unseen(seen, category=category, subcategory=sub))
+        p.question = _by_difficulty(student_id, _unseen(seen, category=category, subcategory=sub), model, sub, p, rng)
         p.level = "bank" if p.question else None
     if p.question is None and not can_generate:
         return fallback(p, seen)

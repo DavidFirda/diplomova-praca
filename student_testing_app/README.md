@@ -222,6 +222,11 @@ Podrobná dokumentácia:
 
 Nasledujúca časť popisuje jadro adaptívneho výberu úloh (pôvodná dokumentácia).
 
+> **Model študenta v aplikácii (Úlohy)** je Bayesian Knowledge Tracing po 20 konceptoch
+> (podkategóriách) a odmena POMDP je zmena tohto modelu v percentuálnych bodoch - pozri
+> *Model študenta* v `backend/README.md` a simuláciu `simulations/Simulation_StudentModel.py`.
+> Nižšie opísaný Leitnerov model je simulovaný študent z bakalárskej práce (`simulations/`).
+
 
 postup pri dátach: 
 1. rawdata_analysis

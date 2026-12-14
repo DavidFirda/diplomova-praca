@@ -35,6 +35,7 @@ TEXT = {
         "reject.empty": "Nezadal si žiadny kód. Skús niečo napísať a odoslať odpoveď.",
         "reject.duplicate": "Odoslal si rovnaký kód ako minule. Najprv ho uprav podľa spätnej väzby.",
         "void": "V tejto úlohe je chyba v zadaní, nie v tvojom riešení. Nezapočíta sa ti - dostaneš novú úlohu.",
+        "gave_up": "Nevadí. Pozri si riešenie a porovnaj ho so svojím kódom, potom pokračuj ďalšou úlohou.",
         "no_tasks": "Žiadne ďalšie úlohy.",
 
         # --- agent ---
@@ -96,6 +97,7 @@ TEXT = {
         "reject.empty": "You did not enter any code. Write something and submit your answer.",
         "reject.duplicate": "You submitted the same code as last time. Change it first, based on the feedback.",
         "void": "This task has a problem in its assignment, not in your solution. It will not count - you get a new task.",
+        "gave_up": "No problem. Look at the solution and compare it with your code, then continue with the next task.",
         "no_tasks": "No more tasks.",
 
         "agent.greeting": "Hi, I'm the AdaptPy assistant. It looks like this one is tricky. I won't give away the "

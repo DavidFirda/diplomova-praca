@@ -46,12 +46,10 @@ from flask import current_app
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
-from algorithms.pomdp_task_selector import POMDPTaskSelector
 from models import db, AppSetting, Question
 from models_ai import AssistantMessage
 from models_ulohy import TaskAssignment
-from services import task_generator, task_selection
-from services.knowledge import pomdp_history
+from services import student_model, task_generator, task_selection
 from services.task_log import log_event
 from taxonomy import CATEGORIES
 
@@ -307,14 +305,15 @@ def run_job(app, student_id, job_id):
 
 
 def _likely_categories(student_id):
+    """(kategórie od najvyššej očakávanej odmeny POMDP, model študenta alebo None)."""
     try:
-        selector = POMDPTaskSelector(student_id=int(student_id), categories=CATEGORIES,
-                                     history=pomdp_history(student_id))
-        return selector.likely_categories()
-    except Exception:          # súbor POMDP sa práve zapisuje a pod. -> kategória poslednej úlohy
+        selector, built = student_model.selector(student_id)
+        return selector.likely_categories(), built.model
+    except Exception:          # model sa nepodarilo zostaviť -> kategória poslednej úlohy
+        log.exception("Odhad kategórie pre generovanie zlyhal (študent %s)", student_id)
         last = (TaskAssignment.query.filter_by(student_id=student_id)
                 .order_by(TaskAssignment.id.desc()).first())
-        return [last.category] if last else list(CATEGORIES)
+        return ([last.category] if last else list(CATEGORIES)), None
 
 
 def _predict(student_id, seen, ready):
@@ -324,11 +323,12 @@ def _predict(student_id, seen, ready):
     """
     ready_cats = {q.category for q in ready}
     covered = None
-    for category in _likely_categories(student_id):
+    categories, model = _likely_categories(student_id)
+    for category in categories:
         if category in ready_cats:
             covered = covered or ("ready", next(q for q in ready if q.category == category))
             continue
-        plan = task_selection.plan(student_id, category, seen, can_generate=True)
+        plan = task_selection.plan(student_id, category, seen, can_generate=True, model=model)
         if plan.question is not None:
             covered = covered or ("bank", plan.question)
             continue

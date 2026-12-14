@@ -22,9 +22,9 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
-from algorithms.pomdp_task_selector import POMDPTaskSelector
 from models import db, Question
-from services.knowledge import hint_credit, pomdp_history, topic_mastery
+from services import student_model
+from services.knowledge import hint_credit, topic_mastery
 from models_ulohy import TaskAssignment, TaskAttempt, TaskEvent
 from services import integrity as integrity_check
 from services import mistakes, task_agent, task_generator, task_prefetch, task_selection
@@ -34,7 +34,7 @@ from services.task_feedback import build_feedback, feedback_payload
 from services.task_log import log_event
 from services.task_text import normalize_lang, tt
 from services.test_flow import get_question, lock_student, question_payload
-from taxonomy import CATEGORIES, CATEGORY_OF
+from taxonomy import CATEGORY_OF
 from services.i18n import L
 
 MAX_ATTEMPTS = 5            # po 5 nesprávnych pokusoch je úloha nesprávna a ukáže sa riešenie
@@ -82,15 +82,17 @@ def _forced_wait(student_id, category, force, seen):
 
 def _choose(student_id, seen, can_generate, warmup):
     """
-    1.-4. Rozhodnutie o ďalšej úlohe: kategória = ťah POMDP, podkategória podľa úspešnosti,
-    typ chyby študenta a úloha z banky (task_selection.plan). Počas prvých WARMUP_TASKS úloh
-    len z DB (plan() vtedy skúsi aj zálohu).
+    1.-4. Rozhodnutie o ďalšej úlohe: ťah POMDP nad modelom študenta (kategória + vzorky
+    očakávaných odmien konceptov), podkategória z tej istej vzorky, typ chyby študenta a úloha
+    z banky (task_selection.plan). Počas prvých WARMUP_TASKS úloh len z DB (plan() vtedy skúsi
+    aj zálohu). POMDP vyberá len z konceptov, pre ktoré je úloha (alebo sa dá vygenerovať).
     """
-    selector = POMDPTaskSelector(
-        student_id=int(student_id), categories=CATEGORIES, history=pomdp_history(student_id),
-    )
+    generate = can_generate and not warmup
+    selector, built = student_model.selector(
+        student_id, available=student_model.available_kcs(seen, generate))
     category = selector.choose_category()
-    return task_selection.plan(student_id, category, seen, can_generate and not warmup)
+    return task_selection.plan(student_id, category, seen, generate,
+                               model=built.model, draws=selector.last_draws)
 
 
 def _complete(student_id, plan, seen, can_generate, warmup):
@@ -177,8 +179,7 @@ def _new_plan(student_id, seen, can_generate, decision=None):
     force = task_selection.forced_generation(student_id) if can_generate else None
     if force:
         category = CATEGORY_OF[force["subcategory"]] if force.get("subcategory") else \
-            POMDPTaskSelector(student_id=int(student_id), categories=CATEGORIES,
-                              history=pomdp_history(student_id)).choose_category()
+            student_model.selector(student_id)[0].choose_category()
         return None, _forced_wait(student_id, category, force, seen)
     warmup = task_prefetch.in_warmup(student_id)
     if decision is not None:
@@ -348,29 +349,32 @@ def hint_block_message(state, lang="sk"):
 # POMDP: výsledok úlohy -> pozorovanie + odmena
 # ------------------------------------------------------------
 def apply_pomdp(assignment):
-    """Odovzdá výsledok skončenej úlohy POMDP (idempotentné - podľa pomdp_applied)."""
+    """
+    Odovzdá výsledok skončenej úlohy POMDP (idempotentné - podľa pomdp_applied).
+    Odmena = zmena modelu študenta po tejto úlohe: 100 · Σ (b_po - b_pred) cez koncepty úlohy
+    (services/student_model.py). Do logu ide aj rozklad (diagnóza / učenie, odhad pred a po).
+    """
     if assignment.pomdp_applied or assignment.status not in ("solved", "failed"):
         return
     failed = assignment.status == "failed"
     try:
-        selector = POMDPTaskSelector(
-            student_id=int(assignment.student_id), categories=CATEGORIES,
-            history=pomdp_history(assignment.student_id),
-        )
-        credit = 0.0 if failed else hint_credit(assignment.hints_used)
-        reward = selector.update_after_task(
-            assignment.category, correct=bool(assignment.is_correct), failed=failed, credit=credit,
-        )
+        selector, built = student_model.selector(assignment.student_id)
+        update = built.update_for(("task", assignment.id))
+        reward = round(update.reward, 2) if update is not None else 0.0
+        if update is not None:
+            selector.record(update, assignment.id)
     except Exception:
-        # zlyhanie selektora (súbor, ...) nesmie stratiť výsledok študenta;
+        # zlyhanie modelu nesmie stratiť výsledok študenta;
         # pomdp_applied ostane False a odovzdá sa pri ďalšej úlohe
         current_app.logger.exception("Aktualizácia POMDP po úlohe zlyhala")
         return
     assignment.reward = reward
     assignment.pomdp_applied = True
     log_event(assignment.student_id, "pomdp_update", assignment, payload={
-        "category": assignment.category, "observation_correct": bool(assignment.is_correct),
-        "failed_task": failed, "reward": reward, "hints_used": assignment.hints_used,
+        **(update.log() if update is not None else {"category": assignment.category}),
+        "observation_correct": bool(assignment.is_correct), "failed_task": failed,
+        "reward": reward, "hints_used": assignment.hints_used,
+        "attempts_used": assignment.attempts_used,
         "credit": 0.0 if failed else hint_credit(assignment.hints_used),
     })
     db.session.commit()
@@ -401,6 +405,7 @@ def state_fields(a):
         "agent_after": AGENT_AFTER_WRONG,
         **hint_state(a),
         "credit": task_credit(a),
+        "gave_up": bool(a.gave_up),
     }
 
 
@@ -537,7 +542,7 @@ def _mistake_type(solution_code, code, expected_out, student_out, student_err):
         return None
 
 
-def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
+def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None, confidence=None):
     """(http_status, telo odpovede). Jediné miesto, kde vzniká pokus a mení sa stav úlohy.
     `integrity` = metriky písania z editora (kontrola originality, services/integrity.py)."""
     lang = normalize_lang(lang)
@@ -610,6 +615,7 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
         feedback_kind=feedback["kind"] if feedback else None,
         feedback_json=json.dumps(feedback, ensure_ascii=False) if feedback else None,
         mistake_type=mistake_type,
+        self_confidence=confidence if confidence in ("sure", "unsure") else None,
         integrity_json=integrity_check.dumps(integrity_record),
         integrity_flag=verdict == "flagged",
         created_at=now,
@@ -633,6 +639,7 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
     log_event(student_id, "attempt_submitted", a, payload={
         "hints_used": a.hints_used,
         "attempt_no": attempt_no, "is_correct": correct,
+        "self_confidence": confidence if confidence in ("sure", "unsure") else None,
         "wrong_attempts": a.wrong_attempts,
         "feedback_kind": feedback["kind"] if feedback else None,
         "feedback_params": feedback["params"] if feedback else None,
@@ -676,6 +683,43 @@ def submit_attempt(student_id, assignment_id, code, lang="sk", integrity=None):
     if a.solution_shown:
         body["solution_code"] = solution_code
     return 200, body
+
+
+def give_up(student_id, assignment_id, lang="sk"):
+    """
+    "Neviem": študent úlohu vzdá. Úloha je nevyriešená, ukáže sa riešenie; v modeli študenta
+    je to dôkaz e = 0 a typ chyby "neviem" (POMDP dostane zápornú odmenu ako pri 5 chybách).
+    """
+    lang = normalize_lang(lang)
+    lock_student(student_id)
+    a = db.session.get(TaskAssignment, assignment_id)
+    if a is None or a.student_id != student_id:
+        return 404, {"error": L("Úloha neexistuje.", "The task does not exist.")}
+    if a.status != "open":
+        return _finished_response(a, lang)
+    question = get_question(a.question_id)
+    now = _now()
+    a.status, a.is_correct, a.solution_shown, a.gave_up, a.finished_at = "failed", False, True, True, now
+    log_event(student_id, "task_gave_up", a, payload={
+        "attempts_used": a.attempts_used, "wrong_attempts": a.wrong_attempts, "hints_used": a.hints_used})
+    log_event(student_id, "solution_shown", a, payload={"after_wrong_attempts": a.wrong_attempts, "gave_up": True},
+              file_extra={"solution_code": question.output})
+    log_event(student_id, "task_finished", a, payload={
+        "status": a.status, "is_correct": False, "attempts_used": a.attempts_used,
+        "solved_on_attempt": None, "hints_used": a.hints_used, "agent_opened": a.agent_opened,
+        "credit": 0.0, "gave_up": True,
+    })
+    db.session.commit()
+    apply_pomdp(a)
+    if a.pomdp_applied:
+        try:
+            decide_next(student_id, a)
+            db.session.commit()
+        except Exception:
+            current_app.logger.exception("Rozhodnutie o ďalšej úlohe zlyhalo")
+            db.session.rollback()
+    return 200, {"correct": False, "final": True, "counted": False, "gave_up": True,
+                 "message": tt(lang, "gave_up"), "solution_code": question.output, **state_fields(a)}
 
 
 # ------------------------------------------------------------
@@ -728,6 +772,8 @@ def agent_chat(student_id, assignment_id, intent=None, message=None, code="", la
 
     log_event(student_id, "agent_message", a, payload={
         "role": "agent", "text": result["text"], "intent": result["intent"],
+        # pravidlový agent (bez LLM): vysvetlenie / nápoveda ako typ pomoci pre model študenta
+        "pedagogical_action": {"explain": "explanation", "hint": "hint"}.get(result["intent"]),
         "hint_level": result["hint_level"],
     })
     db.session.commit()

@@ -61,3 +61,10 @@
 .ul-admin-bg__row { font-size: 0.9rem; line-height: 1.5; }
 .ul-admin-bg__chip { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 8px; border-radius: 999px;
   border: 1px solid var(--border); font-size: 0.82rem; }
+
+/* istota pred odoslaním (model študenta - metakognícia) a tlačidlo Neviem */
+.ul-confidence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
+.ul-confidence__label { font-size: 0.875rem; color: var(--text-muted); margin-right: 4px; }
+.ul-chip--on { background: var(--primary); color: var(--primary-contrast); }
+.ul-chip--on:hover:not(:disabled) { background: var(--primary-hover); color: var(--primary-contrast); }
+.ul-dont-know { margin-left: 10px; }

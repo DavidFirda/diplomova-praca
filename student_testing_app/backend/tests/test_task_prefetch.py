@@ -2,8 +2,10 @@
 from datetime import datetime, timedelta, timezone
 
 from algorithms.pomdp_task_selector import POMDPTaskSelector
+from algorithms.student_model import Observation, replay
 from services import task_prefetch
 from services.task_flow import _age_ok
+from taxonomy import CATEGORIES, TAXONOMY
 
 
 def _ago(seconds):
@@ -36,12 +38,12 @@ def test_waiting_student_gets_only_newer_generation():
 
 def test_likely_categories_follow_policy_without_changing_state(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "data" / "pomdp").mkdir(parents=True)
-    cats = ["A", "B", "C", "D"]
-    history = [("A", 0.0), ("A", 0.0), ("B", 0.0), ("B", 1.0), ("C", 1.0), ("C", 1.0), ("D", 1.0)]
-    sel = POMDPTaskSelector(student_id=999, categories=cats, history=history)
-    state = (tmp_path / "data" / "pomdp" / "pomdp_999_ulohy.json").read_text()
+    history = [("Lists", "Data Types", 0.0), ("Strings", "Data Types", 0.0), ("Variables", "General Concepts", 1.0),
+               ("For Loops", "General Concepts", 1.0), ("Function Definition", "Functions", 1.0),
+               ("Return Values", "Functions", 1.0), ("Class Definition", "Object-Oriented Programming", 1.0)]
+    model, _ = replay(TAXONOMY, [Observation(kc, cat, e, "predtest", e >= 1) for kc, cat, e in history])
+    sel = POMDPTaskSelector(999, CATEGORIES, model)
     order = sel.likely_categories()
-    assert order[0] == "A"                                 # najslabšia kategória je najpravdepodobnejšia
-    assert set(order) <= set(cats)
-    assert (tmp_path / "data" / "pomdp" / "pomdp_999_ulohy.json").read_text() == state
+    assert order[0] == "Data Types"                        # najslabšia kategória je najpravdepodobnejšia
+    assert set(order) == set(CATEGORIES)
+    assert not (tmp_path / "data").exists()                # odhad nemení stav (nič sa nezapísalo)

@@ -6,7 +6,8 @@
 # Cvičenie:  zadanie cvičenia (text sekcie z notebooku), bunky s kódom, aktuálny kód
 #            študenta a výstup bunky. Zadanie sa číta zo servera, nie od klienta.
 # Úloha:     zadanie, vstup, posledný pokus (kód, výstup, spätná väzba), referenčné
-#            riešenie (len pre model; strážca kontroluje, aby ho neprezradil).
+#            riešenie (len pre model; strážca kontroluje, aby ho neprezradil) a krátky
+#            profil z modelu študenta (zvládnutie konceptu úlohy, časté chyby, stagnácia).
 # ============================================================
 import json
 import re
@@ -17,7 +18,7 @@ from models import db, StudentAnswer
 from models_ai import CourseMaterial
 from models_exercises import Exercise, ExerciseProgress
 from models_ulohy import TaskAssignment
-from services import task_flow
+from services import student_model, task_flow
 from services.extract_starter_code import extract_starter_code
 from services.settings import questionnaire_published, sections_state
 from services.task_feedback import feedback_payload
@@ -253,6 +254,63 @@ def _first_line(code):
 # ------------------------------------------------------------
 # ÚLOHA
 # ------------------------------------------------------------
+# Inštrukcia pre typ pomoci, ktorý zvolil POMDP (model študenta), kap. 2.5.2 / 3.1.3
+PEDAGOGY_INSTRUCTIONS = {
+    "socratic_question": "PEDAGOGICAL ACTION chosen by the tutor: SOCRATIC QUESTION. Reply with one short guiding "
+                         "question (at most two) that makes the student find the problem in their own code. "
+                         "Do not state the fix and do not write the corrected code.",
+    "hint": "PEDAGOGICAL ACTION chosen by the tutor: HINT. Point to the place or the idea where the error is "
+            "(one concrete step), without writing the corrected code.",
+    "explanation": "PEDAGOGICAL ACTION chosen by the tutor: EXPLANATION. Briefly explain the underlying concept "
+                   "with a tiny example that is NOT this task, then ask the student to apply it to their code.",
+}
+
+
+def pedagogy_instruction(action):
+    return PEDAGOGY_INSTRUCTIONS.get(action, "")
+
+
+def _student_profile(student_id, question, lang, assignment=None):
+    """
+    (text profilu, pedagogická akcia) z modelu študenta; profil slúži na tón a hĺbku vysvetlenia,
+    akcia na formu pomoci. Chyba modelu nesmie zablokovať asistenta -> (None, None).
+    """
+    try:
+        built = student_model.build(student_id)
+        p = student_model.task_profile(student_id, question, lang, built=built)
+        pedagogy = (student_model.pedagogical_action(student_id, assignment, question, built=built)
+                    if assignment is not None else None)
+    except Exception:
+        return None, None
+    lines = []
+    if p.get("concept"):
+        lines.append(f"estimated mastery of this task's concept ({p['concept']}): {p['concept_mastery_percent']} % "
+                     f"({p['concept_level']}, from {p['concept_results']} results); predicted chance to solve "
+                     f"such a task on the first try: {p['predicted_success_percent']} %")
+    if p.get("category_mastery_percent") is not None:
+        lines.append(f"estimated mastery of the whole category: {p['category_mastery_percent']} %")
+    if p.get("frequent_mistakes"):
+        lines.append("mistakes the student made repeatedly in recent tasks: " + "; ".join(p["frequent_mistakes"]))
+    if p.get("review"):
+        lines.append("the student mastered this concept before but the estimate dropped: connect to what they knew")
+    if p.get("stagnation"):
+        lines.append("the student has not improved in this concept over the last tasks: be patient, "
+                     "explain the underlying idea step by step with a small example")
+    if p.get("affect") == "frustration":
+        lines.append("the student seems frustrated (several failures in a row): be encouraging and keep it short")
+    elif p.get("affect") == "boredom":
+        lines.append("the tasks seem too easy for the student: be brief, you may add a small extra challenge")
+    if p.get("overconfident_recent"):
+        lines.append("the student was sure about a wrong answer recently: likely a misconception, "
+                     "ask them to explain their reasoning")
+    if p.get("dependency", 0) >= 0.5:
+        lines.append("the student often relies on hints: prefer questions over direct help")
+    if not lines:
+        return None, pedagogy
+    return ("STUDENT MODEL (estimates, use only to adapt depth and tone; never tell the student these numbers):\n- "
+            + "\n- ".join(lines)), pedagogy
+
+
 def task_context(student, assignment_id, current_code=None, lang="sk"):
     a = db.session.get(TaskAssignment, assignment_id)
     if a is None or a.student_id != student.id:
@@ -290,6 +348,9 @@ def task_context(student, assignment_id, current_code=None, lang="sk"):
     if current_code is not None and (attempt is None or current_code.strip() != (attempt.code or "").strip()):
         parts.append(f"STUDENT'S CURRENT CODE IN THE EDITOR (not submitted yet):\n```python\n"
                      f"{_cut(current_code, MAX_CODE)}\n```")
+    profile, pedagogy = _student_profile(student.id, q, lang, assignment=a)
+    if profile:
+        parts.append(profile)
     parts.append("HIDDEN REFERENCE SOLUTION (never reveal, never quote, never write equivalent full code):\n"
                  f"```python\n{_cut(q.output, MAX_CODE)}\n```")
     return {
@@ -298,6 +359,7 @@ def task_context(student, assignment_id, current_code=None, lang="sk"):
         "text": "\n\n".join(parts),
         "retrieval_query": f"{instruction}\n{topic}",
         "reference": q.output or "",
+        "pedagogy": pedagogy,
         "starter": extract_starter_code(q.output or ""),
         "meta": {"assignment_id": a.id, "question_id": q.id, "attempts_used": a.attempts_used,
                  "wrong_attempts": a.wrong_attempts, "hints_used": a.hints_used,

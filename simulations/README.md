@@ -1,3 +1,28 @@
+# Simulácie
+
+**`Simulation_StudentModel.py`** (diplomová práca) - model študenta (BKT po konceptoch,
+`student_testing_app/backend/algorithms/student_model.py`) a POMDP, ktorého odmena je zmena
+modelu. Na 300 syntetických študentoch (spojitá znalosť, nie BKT) porovnáva náhodný výber,
+pôvodný POMDP a nový POMDP a meria, či odmena zodpovedá skutočnému zlepšeniu:
+
+```bash
+python simulations/Simulation_StudentModel.py            # tabuľky
+python simulations/Simulation_StudentModel.py --plot     # + grafy (matplotlib)
+```
+
+**`DKT_vs_BKT.py`** - porovnanie predikcie úspechu na 1. pokus: BKT (model študenta) vs. DKT
+(LSTM v numpy, bez PyTorchu) na odložených študentoch, aj konzistentnosť DKT. Na simulovaných
+dátach alebo na reálnych (`flask --app app student-model-export --out seq.json`):
+
+```bash
+python simulations/DKT_vs_BKT.py --students 400 --epochs 40
+python simulations/DKT_vs_BKT.py --data seq.json
+```
+
+Ostatné skripty sú z bakalárskej práce (popis nižšie).
+
+---
+
 # bakalarka
 
 postup pri dátach: 

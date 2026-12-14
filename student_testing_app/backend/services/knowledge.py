@@ -1,5 +1,5 @@
 # ============================================================
-# AdaptPy - model znalostí študenta (štatistiky, dashboard, zahriatie POMDP).
+# AdaptPy - štatistiky znalostí študenta (stránka Štatistika, dashboard).
 #
 # Dôkaz o znalosti = každý uzavretý výsledok študenta:
 #   - odpoveď z predtestu alebo testu (StudentAnswer):  správne 1 / nesprávne 0,
@@ -10,20 +10,17 @@
 #
 # Z dôkazov sa počíta:
 #   - úspešnosť po kategóriách a podkategóriách (priemer výsledkov),
-#   - vývoj znalostí: po každom výsledku odhad zvládnutia každej kategórie tým istým
-#     Bayesovským modelom, aký používa POMDP pri výbere úloh (Beta(alpha, beta),
-#     zabúdanie 0,95 -> odhad odráža skôr posledné výsledky ako celú históriu),
-#   - história pre zahriatie POMDP (kategória, výsledok) v časovom poradí.
+#   - odhad zvládnutia a jeho vývoj v čase: model študenta (services/student_model.py),
+#     ten istý, z ktorého POMDP vyberá úlohy a počíta odmenu (BKT po konceptoch).
 # ============================================================
 from datetime import datetime
 
-from algorithms.pomdp import BayesianTutorPolicy
+from algorithms.student_model import StudentModel
 from models import db, Question, StudentAnswer
 from models_ulohy import TaskAssignment
-from taxonomy import CATEGORIES, SUBCATEGORIES
+from taxonomy import CATEGORIES, SUBCATEGORIES, TAXONOMY
 
 HINT_CREDIT = (1.0, 0.75, 0.5, 0.25)   # hodnotenie vyriešenej úlohy podľa počtu nápoved
-OVERALL = "__overall__"                 # pseudo-kategória pre celkový odhad
 
 
 def hint_credit(hints_used):
@@ -38,42 +35,48 @@ def _naive(dt):
 def evidence(student_id):
     """
     Všetky uzavreté výsledky študenta v časovom poradí:
-    [{at, source, question_id, category, subcategory, result (0-1), hints}].
+    [{at, source, question_id, category, subcategory, result (0-1), hints, ref, concepts, ...}].
+    `result` je úspešnosť pre štatistiky (správne / hodnotenie za nápovedy); silu dôkazu pre model
+    študenta (aj pokusy, chyby, originalita) počíta services/student_model.py.
     source: "predtest" | "main" | "task". Odpovede spred zavedenia času (answered_at NULL)
     idú na začiatok v poradí, v akom vznikli.
     """
     items = []
     answers = (db.session.query(StudentAnswer.id, StudentAnswer.answered_at, StudentAnswer.test_type,
-                                StudentAnswer.question_id, StudentAnswer.is_correct,
-                                Question.category, Question.subcategory)
+                                StudentAnswer.test_session, StudentAnswer.question_id, StudentAnswer.is_correct,
+                                StudentAnswer.integrity_flag, StudentAnswer.flag_dismissed,
+                                Question.category, Question.subcategory, Question.concepts)
                .join(Question, Question.id == StudentAnswer.question_id)
                .filter(StudentAnswer.student_id == student_id))
-    for aid, at, test_type, qid, ok, cat, sub in answers:
+    for aid, at, test_type, session, qid, ok, flag, dismissed, cat, sub, concepts in answers:
         items.append({"order": (0, aid), "at": _naive(at), "source": test_type or "main",
                       "question_id": qid, "category": cat, "subcategory": sub,
-                      "result": 1.0 if ok else 0.0, "hints": None})
+                      "result": 1.0 if ok else 0.0, "hints": None,
+                      # pre model študenta (services/student_model.py)
+                      "ref": ("answer", aid), "test_session": session, "correct": bool(ok),
+                      "concepts": concepts, "flagged": bool(flag) and not dismissed})
 
     tasks = (db.session.query(TaskAssignment.id, TaskAssignment.finished_at, TaskAssignment.status,
                               TaskAssignment.hints_used, TaskAssignment.question_id,
-                              Question.category, Question.subcategory)
+                              TaskAssignment.solved_on_attempt, TaskAssignment.attempts_used,
+                              TaskAssignment.assigned_at, TaskAssignment.gave_up,
+                              Question.category, Question.subcategory, Question.concepts)
              .join(Question, Question.id == TaskAssignment.question_id)
              .filter(TaskAssignment.student_id == student_id,
                      TaskAssignment.status.in_(("solved", "failed"))))
-    for tid, at, status, hints, qid, cat, sub in tasks:
+    for tid, at, status, hints, qid, solved_on, attempts, assigned, gave_up, cat, sub, concepts in tasks:
         items.append({"order": (1, tid), "at": _naive(at), "source": "task",
                       "question_id": qid, "category": cat, "subcategory": sub,
-                      "result": hint_credit(hints) if status == "solved" else 0.0, "hints": hints or 0})
+                      "result": hint_credit(hints) if status == "solved" else 0.0, "hints": hints or 0,
+                      "ref": ("task", tid), "solved": status == "solved",
+                      "attempt": solved_on or attempts or 1, "concepts": concepts, "flagged": False,
+                      "assigned_at": _naive(assigned), "gave_up": bool(gave_up)})
 
     items = [i for i in items if i["category"] in SUBCATEGORIES]
     items.sort(key=lambda i: (i["at"] is not None, i["at"] or datetime.min, i["order"]))
     for item in items:
         del item["order"]
     return items
-
-
-def pomdp_history(student_id):
-    """[(kategória, výsledok 0-1)] na zahriatie POMDP - rovnaké poradie aj váhy ako v štatistikách."""
-    return [(i["category"], i["result"]) for i in evidence(student_id)]
 
 
 # ------------------------------------------------------------
@@ -123,20 +126,20 @@ def _question_counts():
 
 
 # ------------------------------------------------------------
-# Vývoj znalostí (rovnaký Bayesovský model ako POMDP)
+# Odhad zvládnutia a jeho vývoj (model študenta)
 # ------------------------------------------------------------
-def _estimate(policy, category):
-    perf = policy.category_performance[category]
-    return round(100 * perf["alpha"] / (perf["alpha"] + perf["beta"]))
+def _pct(value):
+    return round(100 * value)
 
 
-def _replay(items):
-    """Prehrá výsledky cez politiku POMDP; vráti (časová os, politika po poslednom výsledku)."""
-    policy = BayesianTutorPolicy(list(CATEGORIES) + [OVERALL])
+def _replay(student_id, items, now=None):
+    """Prehrá výsledky cez model študenta; vráti (časová os, model posunutý na `now`)."""
+    from services import student_model           # tu: student_model importuje tento modul
+    model = StudentModel(TAXONOMY, student_model.current_params())
     timeline = []
-    for n, item in enumerate(items, start=1):
-        policy.update_performance(item["category"], item["result"] >= 1.0, weight=item["result"])
-        policy.update_performance(OVERALL, item["result"] >= 1.0, weight=item["result"])
+    for n, (item, obs) in enumerate(zip(items, student_model.observations(student_id, items=items)), start=1):
+        update = model.observe(obs)
+        main = update.kcs[0] if update.kcs and update.kcs[0].role == "main" else None
         timeline.append({
             "n": n,
             "at": item["at"].isoformat() + "Z" if item["at"] else None,
@@ -144,14 +147,19 @@ def _replay(items):
             "category": item["category"],
             "subcategory": item["subcategory"],
             "result": round(item["result"], 2),
-            "overall": _estimate(policy, OVERALL),
-            "estimates": {c: _estimate(policy, c) for c in CATEGORIES},
+            "evidence": round(obs.result, 2),
+            # odmena POMDP (len úlohy) = zmena modelu v p. b.; odhad konceptu pred a po
+            "reward": round(update.reward, 1) if item["source"] == "task" else None,
+            "concept_before": _pct(main.before) if main else None,
+            "concept_after": _pct(main.after) if main else None,
+            "overall": _pct(model.overall()),
+            "estimates": {c: _pct(model.category_mastery(c)) for c in CATEGORIES},
         })
-    policy.categories = list(CATEGORIES)     # slabé kategórie len z taxonómie (bez OVERALL)
-    return timeline, policy
+    model.advance(now or student_model.utcnow())     # zabúdanie od posledného precvičenia
+    return timeline, model
 
 
-def knowledge_report(student_id):
+def knowledge_report(student_id, now=None):
     """Všetko pre stránku Štatistika: celkovo, kategórie s podkategóriami, vývoj v čase."""
     items = evidence(student_id)
     overall = _bucket()
@@ -163,14 +171,17 @@ def knowledge_report(student_id):
         if item["subcategory"] in subs[item["category"]]:
             _add(subs[item["category"]][item["subcategory"]], item)
 
-    timeline, policy = _replay(items)
-    weak = set(policy.identify_weak_categories())
+    timeline, model = _replay(student_id, items, now)
     counts = _question_counts()
+    threshold = model.params.weak_threshold
 
     categories = []
     for cat in CATEGORIES:
         sub_rows = [
-            {"subcategory": sub, "available": counts.get((cat, sub), 0), **_public(subs[cat][sub])}
+            {"subcategory": sub, "available": counts.get((cat, sub), 0), **_public(subs[cat][sub]),
+             # odhad zvládnutia konceptu modelom (aj neskúšaného - z priemeru kategórie)
+             "mastery": _pct(model.mastery(sub)), "observed": model.observed(sub),
+             "stagnation": model.stagnating(sub), "review": model.needs_review(sub)}
             # všetky podkategórie taxonómie - aj bez úloh v datasete (pri Úlohách sa vygenerujú)
             for sub in SUBCATEGORIES[cat]
         ]
@@ -178,17 +189,19 @@ def knowledge_report(student_id):
             "category": cat,
             "available": sum(n for (c, _), n in counts.items() if c == cat),
             **_public(cats[cat]),
-            "estimate": _estimate(policy, cat),
-            # slabá = pod hranicou POMDP (0,6); bez výsledkov ju neoznačujeme
-            "weak": cat in weak and cats[cat]["items"] > 0,
+            "estimate": _pct(model.category_mastery(cat)),
+            # slabá = odhad pod hranicou (0,6); bez výsledkov ju neoznačujeme
+            "weak": model.category_mastery(cat) < threshold and cats[cat]["items"] > 0,
             "subcategories": sub_rows,
         })
 
+    rewards = model.task_rewards()
     return {
-        "overall": {**_public(overall), "estimate": _estimate(policy, OVERALL) if items else None},
+        "overall": {**_public(overall), "estimate": _pct(model.overall()) if items else None},
         "categories": categories,
         "timeline": timeline,
-        "weak_threshold": round(100 * policy.weak_threshold),
+        "weak_threshold": round(100 * threshold),
+        "rewards": {"count": len(rewards), "total": round(sum(rewards), 1)},
     }
 
 

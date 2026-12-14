@@ -303,6 +303,7 @@ def prepare(student, data):
     p.fallback_hint = None
     p.exercise_id = p.assignment_id = None
     p.extra_queries = []
+    p.pedagogy = None
 
     if mode == "dashboard":
         text, links, meta = ctx.dashboard_context(student, lang)
@@ -354,6 +355,8 @@ def prepare(student, data):
             log_event(student.id, "agent_opened", a, payload={"wrong_attempts": a.wrong_attempts})
         
         if action == "chat" and SOLUTION_INTENT.search(message):
+            # dialógová vrstva modelu študenta: žiadosť o hotové riešenie (závislosť na pomoci)
+            log_event(student.id, "solution_requested", a, payload={"text": message[:500]})
             db.session.commit()
             raise RequestError(_t(lang, "no_solution"), 403, "ai.no_solution",
                                {"task_state": task_flow.state_fields(a)})
@@ -380,6 +383,14 @@ def prepare(student, data):
                   payload={"role": "student", "text": p.message, "intent": action})
         p.task_state = task_flow.state_fields(a)
         p.context_text, p.meta = c["text"], c["meta"]
+        # typ pomoci: nápovedu si študent vyžiadal sám, inak ho volí POMDP nad modelom študenta
+        recommended = (c.get("pedagogy") or {}).get("action")
+        p.pedagogy = {"action": "hint" if action == "hint" else recommended,
+                      "recommended": recommended, "scores": (c.get("pedagogy") or {}).get("scores"),
+                      "reasons": (c.get("pedagogy") or {}).get("reasons")}
+        if action != "hint" and recommended:
+            p.context_text += "\n\n" + ctx.pedagogy_instruction(recommended)
+        p.meta["pedagogical_action"] = p.pedagogy["action"]
         p.policy = guard_mod.Policy("task", lang, reference=c["reference"], question_id=c["question"].id,
                                     starter=c["starter"], allowed_links=ctx.material_links())
         p.query = c["retrieval_query"] if action == "hint" else f"{message}\n{c['retrieval_query']}"
@@ -516,7 +527,7 @@ def _sources_payload(p):
 
 
 def _save_answer(p, text, status, stats, t0):
-    meta = {"retrieval": p.retrieval_info, "allow_insert": p.allow_insert}
+    meta = {"retrieval": p.retrieval_info, "allow_insert": p.allow_insert, "pedagogy": p.pedagogy}
     msg = AssistantMessage(
         conversation_id=p.conversation_id, role="assistant",
         kind="hint" if p.hint_level else "chat", text=text, hint_level=p.hint_level, status=status,
@@ -547,7 +558,9 @@ def _save_answer(p, text, status, stats, t0):
         if a is not None:
             log_event(p.student_id, "agent_message", a, payload={
                 "role": "agent", "text": text, "intent": p.action, "hint_level": p.hint_level,
-                "status": status, "guard_hits": len(p.policy.hits), "assistant_message_id": msg.id})
+                "status": status, "guard_hits": len(p.policy.hits), "assistant_message_id": msg.id,
+                "pedagogical_action": (p.pedagogy or {}).get("action"),
+                "pedagogy": p.pedagogy})
     db.session.commit()
     return msg.id
 

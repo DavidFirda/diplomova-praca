@@ -27,10 +27,18 @@ async function call(path, method, body) {
 function eventSummary(e) {
   const p = e.payload || {};
   switch (e.type) {
-    case "agent_message": return `${p.role === "agent" ? "AI:" : `${tr("aiA.roleStudent", "Študent")}:`} ${p.text || ""}`;
+    case "agent_message": return `${p.role === "agent" ? `AI${p.pedagogical_action ? ` [${tr(`adminUL.ped.${p.pedagogical_action}`, p.pedagogical_action)}]` : ""}:` : `${tr("aiA.roleStudent", "Študent")}:`} ${p.text || ""}`;
+    case "task_gave_up": return tr("adminUL.gaveUp", "študent zvolil Neviem");
+    case "solution_requested": return `${tr("adminUL.solutionRequested", "žiadosť o hotové riešenie (odmietnutá)")}: ${p.text || ""}`;
     case "attempt_submitted": return `#${p.attempt_no}: ${p.is_correct ? "✓" : "✕"} ${p.feedback_kind || ""}`;
     case "submission_rejected": return p.reason || "";
-    case "pomdp_update": return `${tr("adminUL.reward", "odmena POMDP")} ${p.reward} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""})`;
+    case "pomdp_update": {
+      // odmena = zmena modelu študenta (p. b.); staršie záznamy (pred modelom) nemajú koncepty
+      const main = (p.concepts || []).find((c) => c.role === "main");
+      const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
+      const model = main ? ` · ${category(main.kc)} ${main.before} → ${main.after} %, ${tr("adminUL.rewardSplit", "diagnóza {d} / učenie {l}").replace("{d}", sign(p.reward_diagnosis)).replace("{l}", sign(p.reward_learning))}` : "";
+      return `${tr("adminUL.reward", "odmena POMDP")} ${sign(p.reward)}${model} (${p.observation_correct ? tr("stats.resultCorrect", "správne") : tr("stats.resultWrong", "nesprávne")}${p.failed_task ? `, ${tr("adminUL.fiveWrong", "5 chýb")}` : ""}${p.stagnation ? `, ${tr("adminUL.stagnation", "stagnácia")}` : ""})`;
+    }
     case "task_assigned": return `${category(p.category || "")}${p.subcategory ? ` › ${category(p.subcategory)}` : ""} (${tr(`adminUL.sel.${p.selection}`, p.selection || "")}${p.mistake ? `, ${tr("adminUL.studentMistake", "chyba študenta")}: ${p.mistake}` : ""}${p.forced ? `, ${tr("adminUL.next.forcedLog", "generovanie nastavil admin")}` : ""}${p.waited_s != null ? `, ${tr("adminUL.bg.waited", "čakal {s} s").replace("{s}", p.waited_s)} – ${tr(`adminUL.bg.wait.${p.wait_result}`, p.wait_result || "")}` : ""})`;
     case "task_prefetch": return `${tr("adminUL.bg.log", "na pozadí")} [${tr(`adminUL.bg.trigger.${p.trigger}`, p.trigger || "")}]: ${tr(`adminUL.bg.status.${p.status}`, p.status || "")}${p.category ? ` – ${category(p.category)}${p.subcategory ? ` › ${category(p.subcategory)}` : ""}` : ""}${p.mistake ? ` (${p.mistake})` : ""}${p.question_id ? ` Q#${p.question_id}` : ""}${p.reason ? `, ${tr(`adminUL.bg.reason.${p.reason}`, p.reason)}` : ""}${p.seconds != null ? `, ${p.seconds} s` : ""}${p.error ? `, ${p.error}` : ""}${((p.attempts || []).slice(-1)[0] || {}).problems?.length ? ` ${JSON.stringify(p.attempts.slice(-1)[0].problems)}` : ""}`;
     case "task_generated": return `${tr("adminUL.generatedOk", "model vytvoril úlohu")} Q#${p.question_id} (${p.model || ""}, ${(p.attempts || []).length}× , ${tr("adminUL.questionMistake", "chyba v úlohe")}: ${p.mistake_type || "–"})`;
@@ -278,6 +286,59 @@ function NextTaskCard({ uid, state, reload }) {
   );
 }
 
+// Model študenta: všetky vrstvy (services/student_model.snapshot)
+function pct(v) { return v == null ? "–" : `${Math.round(100 * v)} %`; }
+
+function StudentModelCard({ m }) {
+  if (!m) return null;
+  const concepts = Object.entries(m.concepts || {});
+  const ev = m.evaluation || {};
+  const meta = m.metacognition || {};
+  const dlg = m.dialog || {};
+  const beh = m.behavior || {};
+  const ped = m.pedagogy || {};
+  return (
+    <details className="card ul-admin-model">
+      <summary><strong>{tr("adminUL.model.title", "Model študenta")}</strong>
+        <span className="admin-muted">{` · ${tr("adminUL.model.overall", "celkové zvládnutie")} ${pct(m.overall)} · ${tr("adminUL.model.affect", "afekt")}: ${tr(`adminUL.affect.${m.affect?.state}`, m.affect?.state || "")}`}</span>
+      </summary>
+      <div className="inv-stats" style={{ marginTop: "10px" }}>
+        <Chip label={tr("adminUL.model.affect", "Afekt")} value={`${tr(`adminUL.affect.${m.affect?.state}`, m.affect?.state || "–")}${m.affect?.reason ? ` (${m.affect.reason})` : ""}`} />
+        <Chip label={tr("adminUL.model.gaming", "Skúšanie naslepo (posl. 5)")} value={beh.gaming_recent ?? "–"} />
+        <Chip label={tr("adminUL.model.firstSubmit", "Medián 1. odoslania")} value={beh.median_first_submit_s == null ? "–" : `${beh.median_first_submit_s} s`} />
+        <Chip label={tr("adminUL.model.calibration", "Kalibrácia istoty")} value={pct(meta.calibration)} />
+        <Chip label={tr("adminUL.model.overconfidence", "Prehnaná istota")} value={pct(meta.overconfidence)} />
+        <Chip label={tr("adminUL.model.dependency", "Závislosť na pomoci")} value={pct(dlg.dependency)} />
+        <Chip label={tr("adminUL.model.engagement", "Pokračoval po pomoci")} value={pct(dlg.engagement_rate)} />
+        <Chip label={tr("adminUL.model.guard", "Zásahy strážcu")} value={dlg.guard_hits ?? 0} />
+        <Chip label={tr("adminUL.model.auc", "AUC predikcie")} value={ev.auc == null ? "–" : ev.auc} />
+      </div>
+      <p className="admin-muted" style={{ margin: "8px 0" }}>
+        {tr("adminUL.model.mistakes", "Aktívne chyby")}: {(m.active_mistakes || []).join(", ") || "–"}
+        {" · "}{tr("adminUL.model.pedagogy", "Typ pomoci (počet / priem. odmena)")}: {Object.entries(ped).map(([a, v]) => `${tr(`adminUL.ped.${a}`, a)} ${v.n}/${v.mean_reward ?? "–"}`).join(", ")}
+      </p>
+      <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr>
+          <th>{tr("adminUL.model.concept", "Koncept")}</th><th>{tr("adminUL.model.mastery", "Zvládnutie")}</th>
+          <th>{tr("adminUL.model.evidence", "Dôkazy")}</th><th>{tr("adminUL.model.predicted", "P(úspech)")}</th>
+          <th>{tr("adminUL.model.value", "Hodnota pre POMDP")}</th><th>{tr("adminUL.model.flags", "Stav")}</th>
+        </tr></thead>
+        <tbody>{concepts.map(([k, c]) => (
+          <tr key={k}>
+            <td>{category(k)}</td>
+            <td>{pct(c.mastery)}{c.observed ? "" : " *"}</td>
+            <td>{c.evidence}</td>
+            <td>{pct(c.predicted_success)}</td>
+            <td>{c.selection_value}</td>
+            <td>{[c.stagnation && tr("stats.stagnation", "bez zlepšenia"), c.review && tr("stats.review", "na zopakovanie")].filter(Boolean).join(", ")}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <p className="admin-muted" style={{ marginTop: "6px" }}>{tr("adminUL.model.note", "* neskúšaný koncept (odhad z priemeru kategórie)")}</p>
+    </details>
+  );
+}
+
 export default function AdminUserTasks() {
   const { t, tr } = useI18n();
   useTitle("title.adminUserTasks");
@@ -325,6 +386,7 @@ export default function AdminUserTasks() {
           )}
         </StudentHead>
         <NextTaskCard uid={uid} state={data.next_task} reload={load} />
+        <StudentModelCard m={data.student_model} />
         <div className="card ul-admin-summary">
           <div className="inv-stats">
             <Chip label={tr("adminUL.sTotal", "Dokončené úlohy")} value={s.total} />

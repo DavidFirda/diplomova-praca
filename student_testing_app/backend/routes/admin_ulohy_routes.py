@@ -8,7 +8,7 @@
 # ============================================================
 import json
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user
 
 from extensions import admin_required
@@ -119,9 +119,17 @@ def user_ulohy(user_id):
     questions = {q.id: q for q in Question.query.filter(
         Question.id.in_({a.question_id for a in assignments})).all()} if assignments else {}
 
+    try:                                        # celý stav modelu študenta (všetky vrstvy)
+        from services import student_model
+        model_state = student_model.snapshot(user_id)
+    except Exception:
+        current_app.logger.exception("Model študenta sa nepodarilo zostaviť")
+        model_state = None
+
     return jsonify({
         "student": {"id": student.id, "name": student.name, "surname": student.surname,
                     "login": student.login, "email": student.email},
+        "student_model": model_state,
         "next_task": _next_task_state(user_id, assignments),
         "summary": summary_for(assignments),
         "assignments": [

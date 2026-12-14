@@ -10,7 +10,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from algorithms.student_model import Observation, replay  # noqa: E402
 from services import generated_store, mistakes, task_generator, task_selection  # noqa: E402
+from taxonomy import TAXONOMY  # noqa: E402
 from services.task_selection import Plan  # noqa: E402
 
 SOLUTION = """def sum_to(n):
@@ -52,19 +54,31 @@ def test_classify_student_attempt_with_run():
 
 
 # ------------------------------------------------------------
-# Podkategória: Thompsonovo vzorkovanie
+# Podkategória: ťah POMDP nad modelom študenta (Thompsonovo vzorkovanie očakávanej odmeny)
 # ------------------------------------------------------------
-def test_subcategory_prefers_weak_and_untested(monkeypatch):
-    stats = {"Variables": (20, 19.0), "Branching": (10, 2.0), "For Loops": (0, 0.0)}
-    monkeypatch.setattr(task_selection, "subcategory_stats", lambda student_id, category: stats)
+def test_subcategory_prefers_weak_and_untested():
+    obs = [Observation("Variables", "General Concepts", 1.0, "task", True) for _ in range(6)]
+    obs += [Observation("Branching", "General Concepts", 0.0, "task", False),
+            Observation("Branching", "General Concepts", 1.0, "task", True),
+            Observation("Branching", "General Concepts", 0.0, "task", False)]
+    model, _ = replay(TAXONOMY, obs)
     rng = random.Random(7)
-    wins = {k: 0 for k in stats}
+    subs = ["Variables", "Branching", "For Loops"]
+    wins = {k: 0 for k in subs}
     for _ in range(2000):
-        sub, _ = task_selection.choose_subcategory(1, "General Concepts", list(stats), rng)
+        sub, _ = task_selection.choose_subcategory(1, "General Concepts", subs, rng, model=model)
         wins[sub] += 1
     assert wins["Branching"] > wins["Variables"]          # slabá vyhráva nad zvládnutou
     assert wins["For Loops"] > wins["Variables"]          # neskúšaná sa tiež dostane na rad
     assert wins["Variables"] < 100
+
+
+def test_subcategory_uses_draws_of_the_pomdp_move():
+    model, _ = replay(TAXONOMY, [])
+    draws = {"Variables": 1.0, "Branching": 9.0, "For Loops": 3.0, "While Loops": 2.0}
+    sub, used = task_selection.choose_subcategory(1, "General Concepts", ["Variables", "For Loops"],
+                                                  model=model, draws=draws)
+    assert sub == "For Loops" and set(used) == {"Variables", "For Loops"}   # Branching nemá úlohy
 
 
 # ------------------------------------------------------------

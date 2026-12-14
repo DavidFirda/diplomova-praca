@@ -56,6 +56,8 @@ export default function Tasks() {
   const [feedback, setFeedback] = useState(null);
   const [solution, setSolution] = useState(null);
   const [showSubmit, setShowSubmit] = useState(null);
+  // nepovinná istota pred odoslaním (metakognícia v modeli študenta): "sure" | "unsure" | null
+  const [confidence, setConfidence] = useState(null);
   const [busy, setBusyState] = useState(false);
   // výber ďalšej úlohy: "select" = vyberá sa, "generate" = trvá dlhšie -> model pripravuje úlohu na mieru
   const [preparing, setPreparing] = useState(null);
@@ -139,6 +141,7 @@ export default function Tasks() {
     }
     setSolution(null);
     showFeedback(a.last_feedback);
+    setConfidence(null);
     setShowSubmit(true);
     setBusy(false);
     setShowNext(false);
@@ -238,12 +241,14 @@ export default function Tasks() {
     setBusy(true);
     const assignmentId = cur.id;
     const code = editorRef.current.getValue();
+    const conf = confidence;
     const r = await originalitySubmit(
       guardRef.current,
-      (integrity) => api("submit", { assignment_id: assignmentId, code, integrity }),
+      (integrity) => api("submit", { assignment_id: assignmentId, code, integrity, confidence: conf }),
       (res) => res && res.data,
     );
     setBusy(false);
+    if (r && !r.cancelled && r.data && r.data.counted !== false) setConfidence(null);
     if (!r || r.cancelled) return;
     const d = r.data;
     if (r.status === 404 || r.status === 400) { setResult(d.error || t("ul.loadError", "Chyba."), "info"); return; }
@@ -284,6 +289,24 @@ export default function Tasks() {
     showFeedback(d.feedback);
     setResult(t("ul.wrongRetry", "Nesprávne. Oprav kód a skús to znova."), "wrong");
     if (d.hint_available && !win.isOpen()) win.setFab(true, true);
+  }
+
+  // "Neviem": úloha sa vzdá, ukáže sa riešenie (v modeli študenta nevyriešená úloha)
+  async function onGiveUp() {
+    const cur = taskRef.current;
+    if (!cur || busyRef.current) return;
+    if (!window.confirm(t("ul.giveUpConfirm", "Naozaj chceš úlohu vzdať? Ukáže sa riešenie a úloha sa započíta ako nevyriešená."))) return;
+    setBusy(true);
+    const r = await api("give-up", { assignment_id: cur.id });
+    setBusy(false);
+    if (!r) return;
+    const d = r.data;
+    if (!r.ok) { setResult(d.error || t("ul.loadError", "Chyba."), "info"); return; }
+    applyState(d);
+    showFeedback(null);
+    setResult(d.message || t("ul.gaveUp", "Úloha je uzavretá. Pozri si riešenie."), "info");
+    if (d.solution_code) setSolution(d.solution_code);
+    finishTask();
   }
 
   const insert = useMemo(() => ({
@@ -417,7 +440,15 @@ export default function Tasks() {
               <h3>{tk("test.solution")}</h3>
               <pre id="solution-code">{solution || ""}</pre>
             </div>
+            <div className="ul-confidence" id="confidence-row" style={showSubmit ? undefined : { display: "none" }}>
+              <span className="ul-confidence__label">{t("ul.confidenceQ", "Si si istý, že je riešenie správne?")}</span>
+              <button type="button" className={"ul-chip" + (confidence === "sure" ? " ul-chip--on" : "")} aria-pressed={confidence === "sure"}
+                disabled={busy} onClick={() => setConfidence((c) => (c === "sure" ? null : "sure"))}>{t("ul.confidenceSure", "Áno, som si istý")}</button>
+              <button type="button" className={"ul-chip" + (confidence === "unsure" ? " ul-chip--on" : "")} aria-pressed={confidence === "unsure"}
+                disabled={busy} onClick={() => setConfidence((c) => (c === "unsure" ? null : "unsure"))}>{t("ul.confidenceUnsure", "Nie som si istý")}</button>
+            </div>
             <button id="submit-answer" style={showSubmit == null ? undefined : { display: showSubmit ? "inline-block" : "none" }} disabled={busy} onClick={onSubmit}>{tk("test.submit")}</button>
+            <button id="dont-know" type="button" className="btn--secondary ul-dont-know" style={{ display: showSubmit ? "inline-block" : "none" }} disabled={busy} onClick={onGiveUp}>{t("ul.giveUp", "Neviem")}</button>
             <button id="next-task" className="btn--secondary" style={{ marginTop: "10px", display: showNext ? "inline-block" : "none" }} disabled={busy} onClick={loadTask}>{tk("ul.next")}</button>
             <p className={"test-result" + (result.kind ? ` test-result--${result.kind}` : "")} id="result-message">{result.text}</p>
             <p className="ul-empty" id="empty-message" style={{ display: empty != null ? "block" : "none" }}>{empty || ""}</p>
